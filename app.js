@@ -297,7 +297,25 @@ function kitchenPage(){
   const incoming=orders.filter(o=>o.cls==='paid');
   const prep=orders.filter(o=>o.cls==='preparing');
   const ready=orders.filter(o=>o.cls==='ready');
-  const itemsOf=o=>(o.detail&&o.detail.length)?o.detail.map(x=>'<li>'+x.qty+'× '+esc(x.name)+'</li>').join(''):'<li>'+esc(o.items||'')+'</li>';
+  const itemsOf=o=>(o.detail&&o.detail.length)?o.detail.map(x=>'<li>'+x.qty+'× '+esc(x.name)+(o.cls==='preparing'?ingredHtml(x):'')+'</li>').join(''):'<li>'+esc(o.items||'')+'</li>';
+  /* Takaran bahan per menu — HANYA untuk tiket yang sedang disiapkan dapur
+     (dan bila role boleh membaca resep), supaya koki langsung tahu bahan &
+     jumlahnya. Sub-resep ikut terurai sampai bahan mentah, memakai resep
+     terkini (snapshot COGS tetap urusan laporan, bukan dapur). */
+  const ingredHtml=x=>{
+    if(!window.canPerm('recipes','read'))return '';
+    const r=x.pid?recipeOf(x.pid):null;
+    if(!r||!(r.items||[]).length)return '<ul class="ticket-bom"><li class="ticket-norec">takaran resep belum diisi</li></ul>';
+    let usage=[];
+    try{usage=bomUsage(r,portionsMult(r,Number(x.qty)||1),x.variant||'')}catch(e){usage=[]}
+    const lines=usage.map(u=>{
+      const iv=invById(u.invId);if(!iv)return '';
+      const unit=String(iv.unit||'');
+      const alt=convLabel(u.qty,unit);
+      return '<li>'+esc(fmtQty(u.qty)+' '+unit+(alt?' '+alt:'')+' · '+iv.name)+'</li>';
+    }).filter(Boolean);
+    return lines.length?'<ul class="ticket-bom">'+lines.join('')+'</ul>':'';
+  };
   const ageTag=o=>{
     /* pesanan terjadwal: tampilkan sisa waktu sampai jam reservasi tiba
        (bukan lama sejak dibuat) agar tahu prioritas persiapan dapur */
@@ -1750,6 +1768,17 @@ function recipeModalHtml(){
   const per=cost/yieldN;
   return `<div class="modal-head"><span class="provider-mark" style="--pm:#a97c2c">✽</span><div><b>Resep — ${p?esc(p.name):'produk'}</b><small>Bill of Materials · ${yieldN} porsi per batch</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>
   <div class="bom-list">${rows}</div>
+  <div class="bom-quick">
+    <label class="field"><span>Input cepat — satu baris per bahan: <b>nama takaran [satuan]</b></span>
+      <textarea class="input bom-quick-ta" id="bomQuick" rows="3" spellcheck="false" placeholder="Beras Uji 0,15
+Ayam Uji 100 g
+Bumbu Uji 25 g"></textarea></label>
+    <div class="bom-quick-row">
+      <button class="btn" data-action="recipe-quick" ${invOpts?'':'disabled'}>＋ Tambahkan semua baris</button>
+      <span class="bom-quick-msg" id="bomQuickMsg"></span>
+    </div>
+    <div class="hint">Nama bahan dicocokkan dengan Persediaan (huruf besar/kecil diabaikan) dan satuan yang ditulis dikonversi otomatis ke satuan bahan — <b>100 g</b> menjadi <b>0,1 kg</b>. Baris yang tidak cocok tetap tertulis di kotak ini agar mudah diperbaiki.</div>
+  </div>
   <div class="bom-add">
     <select class="input" id="bomPick" ${(invOpts||subOpts)?'':'disabled'}>
       <optgroup label="Bahan persediaan">${invOpts||'<option value="">Semua bahan sudah dipakai</option>'}</optgroup>
@@ -1836,6 +1865,74 @@ function recipeRemove(i){
   try{readRecipeDraft()}catch(e){}
   d.items.splice(Number(i)||0,1);
   const m=modalEl&&modalEl.querySelector('.modal');if(m)m.innerHTML=recipeModalHtml();
+}
+/* ---------- Input cepat: banyak bahan + takaran sekaligus ----------
+   Satu baris per bahan ("Beras Uji 0,15" atau "Ayam Uji 100 g"):
+   nama dicocokkan dengan Persediaan (case-insensitive), satuan opsional
+   dikonversi ke satuan bahan lewat unitConvert(). Baris yang gagal TETAP
+   dikembalikan ke kotak teks sehingga pengguna langsung tahu mana yang
+   belum masuk — tidak pernah gagal diam-diam. */
+function parseQuickLine(raw){
+  const line=String(raw==null?'':raw).trim();
+  if(!line)return null;
+  const toks=line.split(/\s+/);
+  let ni=-1;
+  for(let i=0;i<toks.length;i++){if(/^-?[\d][\d.,]*$/.test(toks[i])){ni=i;break}}
+  if(ni<0)return {line:line,err:'"' +line+ '" tidak memuat angka takaran'};
+  const name=toks.slice(0,ni).join(' ').replace(/[:,;=]+$/,'').trim();
+  const qty=parseAmount(toks[ni]);
+  const unit=toks.slice(ni+1).join('').replace(/[^a-zA-Z]/g,'').trim();
+  if(!name)return {line:line,err:'nama bahan kosong pada "'+line+'"'};
+  if(!isFinite(qty)||qty<=0)return {line:line,err:'takaran tidak valid pada "'+line+'"'};
+  return {name:name,qty:qty,unit:unit,line:line};
+}
+/* cari bahan persediaan: exact → substring unik → null (atau {ambig} bila lebih dari satu) */
+function matchInv(name){
+  const q=String(name||'').trim().toLowerCase();
+  if(!q)return null;
+  const eq=store.inventory.filter(x=>String(x.name||'').trim().toLowerCase()===q);
+  if(eq.length)return eq.length===1?eq[0]:{ambig:eq.map(x=>x.name)};
+  const sub=store.inventory.filter(x=>{
+    const n=String(x.name||'').toLowerCase();
+    return n.indexOf(q)>=0||q.indexOf(n)>=0;
+  });
+  if(sub.length)return sub.length===1?sub[0]:{ambig:sub.map(x=>x.name)};
+  return null;
+}
+function recipeQuick(){
+  const d=recipeDraft;if(!d||!modalEl)return;
+  if(!window.canPerm('recipes','update')){toast('Role Anda tidak punya izin mengubah resep.');return}
+  try{readRecipeDraft()}catch(e){toast('Semua takaran harus angka lebih dari 0.');return}
+  const ta=modalEl.querySelector('#bomQuick');
+  const lines=String(ta&&ta.value||'').split(/\r?\n/);
+  const errs=[];const rest=[];let added=0,updated=0;
+  lines.forEach(raw=>{
+    const p=parseQuickLine(raw);
+    if(!p)return;                                  /* baris kosong — dibuang */
+    if(p.err){errs.push(p.err);rest.push(raw);return}
+    const hit=matchInv(p.name);
+    if(!hit){errs.push('bahan "'+p.name+'" tidak ada di Persediaan');rest.push(raw);return}
+    if(hit.ambig){errs.push('"'+p.name+'" tidak unik: '+hit.ambig.slice(0,3).join(', '));rest.push(raw);return}
+    let qty=p.qty;
+    if(p.unit&&unitKey(p.unit)!==unitKey(hit.unit)){
+      const f=unitConvert(p.unit,hit.unit);
+      if(f===null){errs.push('satuan "'+p.unit+'" tidak sebanding dengan '+hit.unit+' ('+p.name+')');rest.push(raw);return}
+      qty=roundQ(qty*f);
+    }
+    const ex=d.items.findIndex(it=>String(it.invId)===String(hit.id));
+    if(ex>=0){d.items[ex].qty=qty;updated++}      /* baris sudah ada → takaran diperbarui */
+    else{d.items.push({invId:String(hit.id),qty:qty,u:String(hit.unit||'')});added++}
+  });
+  const m=modalEl&&modalEl.querySelector('.modal');if(m)m.innerHTML=recipeModalHtml();
+  const ta2=modalEl&&modalEl.querySelector('#bomQuick');
+  if(ta2)ta2.value=rest.join('\n');
+  const msg=modalEl&&modalEl.querySelector('#bomQuickMsg');
+  const summary=(added||updated)
+    ?added+' bahan ditambah'+(updated?', '+updated+' takaran diperbarui':'')+'.'
+    :'Tidak ada baris yang masuk.';
+  const tail=errs.length?' '+errs.length+' baris ditolak: '+errs[0]:'';
+  if(msg)msg.textContent=summary+tail;
+  toast(summary+(errs.length?' '+errs.length+' baris ditolak — cek kotak input cepat.':''));
 }
 /* Simulasi kebutuhan bahan untuk N porsi (memakai yield batch yang sama
    dengan saat pesanan dibayar — takaran per batch ÷ porsi per batch). */
@@ -4922,7 +5019,7 @@ const ACTION_PERM={
   'sup-del:':['procurement','delete'],'sup-del-confirm:':['procurement','delete'],
   'rep-type:':['reports','read'],'rep-period:':['reports','read'],'rep-drill:':['reports','read'],
   'rep-reset':['reports','read'],'rep-export':['reports','export'],
-  'recipe-add':['recipes','create'],'recipe-edit:':['recipes','update'],'recipe-save':['recipes','update'],'recipe-remove:':['recipes','delete'],
+  'recipe-add':['recipes','update'],'recipe-quick':['recipes','update'],'recipe-edit:':['recipes','update'],'recipe-save':['recipes','update'],'recipe-remove:':['recipes','delete'],
   'journal-add':['accounting','create'],'journal-save':['accounting','create'],'journal-line-add':['accounting','create'],'export-journal':['accounting','export'],
   'staff-toggle:':['staff','update'],'staff-del:':['staff','delete'],'staff-del-confirm:':['staff','delete'],'staff-perms:':['permissions','update'],
   'staff-add':['staff','create'],'staff-add-save':['staff','create'],'staff-edit:':['staff','update'],'staff-edit-save:':['staff','update'],
@@ -5084,6 +5181,7 @@ document.addEventListener('click',e=>{
   if(action==='recipe-add'){recipeAdd();return}
   if(action.startsWith('recipe-remove:')){recipeRemove(arg);return}
   if(action==='recipe-sim'){recipeSim();return}
+  if(action==='recipe-quick'){recipeQuick();return}
   if(action==='recipe-save'){saveRecipe();return}
   if(action==='journal-add'){openJournalEntry();return}
   if(action==='fin-clear'){finFilter={from:'',to:'',cat:'',method:''};render('finance',true);toast('Filter jurnal direset.');return}

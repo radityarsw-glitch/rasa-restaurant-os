@@ -42,7 +42,12 @@ window.RasaSession = {
 /* ---------- Izin berbasis role (dicek juga di backend) ---------- */
 window.canPerm = function (module, action) {
   const s = window.RasaSession;
-  if (!s.user) return true;                 /* mode lokal tanpa akun: fitur tetap jalan */
+  /* Mode lokal tanpa akun (demo / belum pernah login): fitur tetap jalan. */
+  if (!s.token && !s.user) return true;
+  /* Token terpasang tetapi sesi BELUM dipulihkan: izin belum termuat →
+     jangan pernah mengembalikan izin (dulu dianggap "mode lokal" sehingga
+     tombol berizin sempat tampil sesaat untuk Kasir/Waiter sebelum /me balik). */
+  if (s.token && !s.ready) return false;
   /* Pengaturan (settings) SELALU terbuka untuk semua staf — server memakai
      aturan yang sama, jadi halaman Profil Pribadi & akun tidak pernah terkunci. */
   if (module === 'settings' && (action || 'read') === 'read') return true;
