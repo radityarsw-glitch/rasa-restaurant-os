@@ -215,6 +215,7 @@ function validateValue(key, v) {
       if (!isId(e.productId)) return 'id produk tidak valid';
       if (!isNum(e.t, 0, 4e12)) return 'waktu riwayat tidak valid';
       if (!Array.isArray(e.items) || e.items.length > 100) return 'daftar bahan riwayat tidak valid';
+      if (e.yield != null && !isNum(e.yield, 1, 1000)) return 'jumlah porsi riwayat tidak valid';
       if (e.by != null && !isStr(String(e.by), 60)) return 'nama pengubah resep tidak valid';
       if (e.note != null && !isStr(String(e.note), 80)) return 'catatan resep terlalu panjang';
     }

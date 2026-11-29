@@ -1609,6 +1609,12 @@ function deleteInv(id){
 
 /* ---------- Resep / BOM ---------- */
 const recipeOf=pid=>store.recipes.find(r=>String(r.productId)===String(pid));
+/* Jumlah porsi per batch (default 1). Takaran resep dihitung PER BATCH:
+   kebutuhan per porsi = takaran ÷ yield, sehingga menjual N porsi memakai
+   takaran × N ÷ yield — bukan takaran × N (yang melebih-biaya resep
+   multi-porsi sebesar faktor yield). */
+const recipeYield=r=>r&&Number(r.yield)>0?Number(r.yield):1;
+const portionsMult=(r,portions)=>(Number(portions)||0)/recipeYield(r);
 /* Bentangkan resep menjadi daftar pemakaian bahan riil:
    - baris dengan `sub`  = sub-resep produk lain (dibentangkan berulang, anti-loop)
    - baris dengan `v`    = bahan khusus varian (ikut hanya saat varian cocok)
@@ -1621,7 +1627,10 @@ function expandBomItems(items,mult,variant,seen,out){
       if(seen[key])return;                       /* jangan berputar antar sub-resep */
       const sr=recipeOf(key);if(!sr)return;
       const nest=Object.assign({},seen);nest[key]=1;
-      expandBomItems(sr.items,(Number(it.qty)||1)*mult,variant,nest,out);
+      /* `it.qty` = porsi sub-resep per batch induk → dibagi yield sub-resep
+         (takaran sub-resep juga per batch, bukan per porsi) */
+      const subY=Number(sr.yield)>0?Number(sr.yield):1;
+      expandBomItems(sr.items,((Number(it.qty)||1)*mult)/subY,variant,nest,out);
       return;
     }
     if(!it||!it.invId)return;
@@ -1654,7 +1663,7 @@ function recipeLogPanel(){
     const p=productById(e.productId);
     const items=(e.items||[]).map(recipeSummary).join(' · ')||'—';
     return `<tr><td>${fmtDate(dayKeyOf(e.t))}<span class="subcell">${e.t?new Date(e.t).toTimeString().slice(0,5):''}</span></td>
-      <td><b>${esc(p?p.name:'Produk terhapus')}</b><span class="subcell">${esc(e.note||'Perubahan komposisi')}</span></td>
+      <td><b>${esc(p?p.name:'Produk terhapus')}</b><span class="subcell">${esc(e.note||'Perubahan komposisi')}${Number(e.yield)>1?' · '+e.yield+' porsi per batch':''}</span></td>
       <td>${items}</td><td>${esc(e.by||'—')}</td></tr>`;
   }).join(''):'<tr><td colspan="4" class="empty-state">Belum ada perubahan resep. Setiap penyimpanan resep akan tercatat di sini — transaksi penjualan lama tidak dihitung ulang.</td></tr>';
   return `<div class="panel">
@@ -1754,6 +1763,12 @@ function recipeModalHtml(){
     <label class="field"><span>Harga jual produk</span><input class="input" value="${price?money(price):'—'}" disabled></label>
   </div>
   <div class="bom-total"><span>HPP per porsi · laba kotor</span><b>${money(per)} · ${price?money(price-per):'—'}</b></div>
+  <div class="bom-sim">
+    <label class="field"><span>Kebutuhan untuk jumlah porsi</span>
+      <span class="bom-sim-row"><input class="input input-sm" id="bomSimN" inputmode="decimal" placeholder="mis. 10">
+      <button class="btn" data-action="recipe-sim">Hitung kebutuhan</button></span></label>
+    <div class="bom-sim-out" id="bomSimOut">Takaran resep per batch — dibagi jumlah porsi per batch saat dihitung.</div>
+  </div>
   <div class="hint">Isi <b>Jumlah porsi per batch</b> bila satu resep menghasilkan beberapa porsi. Pilih <b>varian</b> pada baris bahan bila bahan itu khusus varian tertentu. Harga beli terbaru dari Persediaan langsung dipakai menghitung HPP.</div>
   <div class="modal-actions"><button class="btn" data-action="close-modal">Batal</button>
   <button class="btn btn-primary" data-action="recipe-save">Simpan resep</button></div>`;
@@ -1771,7 +1786,9 @@ function readRecipeDraft(){
   d.items.forEach((it,i)=>{
     const el=qtyInputs[i];
     if(el){
-      const n=Number(String(el.value).replace(/\./g,'').replace(',','.'));
+      /* parseAmount: koma = desimal, titik = pemisah ribuan — konsisten dengan
+         seluruh input angka lain (dulu "1,5" jadi 15 karena replace titik buta) */
+      const n=parseAmount(el.value);
       if(!isFinite(n)||n<=0)bad=true;else it.qty=n;
     }
     const vs=varSel[i];
@@ -1820,6 +1837,26 @@ function recipeRemove(i){
   d.items.splice(Number(i)||0,1);
   const m=modalEl&&modalEl.querySelector('.modal');if(m)m.innerHTML=recipeModalHtml();
 }
+/* Simulasi kebutuhan bahan untuk N porsi (memakai yield batch yang sama
+   dengan saat pesanan dibayar — takaran per batch ÷ porsi per batch). */
+function recipeSim(){
+  const d=recipeDraft;if(!d||!modalEl)return;
+  try{readRecipeDraft()}catch(e){toast('Semua takaran harus angka lebih dari 0.');return}
+  const el=modalEl.querySelector('#bomSimN');
+  const n=parseAmount(el?el.value:'');
+  if(!isFinite(n)||n<=0){toast('Jumlah porsi harus angka lebih dari 0.');return}
+  const y=d.yield>0?d.yield:1;
+  const mult=n/y;
+  const lines=bomUsage({items:d.items},mult,'');
+  const total=bomCost({items:d.items})*mult;
+  const out=modalEl.querySelector('#bomSimOut');
+  if(!out)return;
+  out.innerHTML=lines.length
+    ?lines.map(u=>{const x=invById(u.invId);
+        return esc(fmtQty(u.qty)+' '+(x?x.unit:'')+' '+(x?x.name:'bahan hilang'))}).join(' · ')
+      +'<br><b>Biaya bahan '+fmtQty(n)+' porsi: '+money(Math.round(total))+' · HPP per porsi: '+money(Math.round(total/n))+'</b>'
+    :'<span class="status cancelled">Belum ada bahan pada resep ini.</span>';
+}
 function saveRecipe(){
   const d=recipeDraft;if(!d)return;
   if(!window.canPerm('recipes','update')){toast('Role Anda tidak punya izin mengubah resep.');return}
@@ -1840,23 +1877,36 @@ function saveRecipe(){
     store.recipes.push(rec);
   }
   /* riwayat resep: perubahan komposisi tidak menghapus transaksi lama */
-  const changed=beforeItems.length!==d.items.length||beforeItems.some((b,n)=>{
+  const prevYield=recipeYield(prev);
+  const itemsChanged=beforeItems.length!==d.items.length||beforeItems.some((b,n)=>{
     const a=d.items[n];
     return !a||String(a.invId||a.sub||'')!==String(b.invId||b.sub||'')||Number(a.qty)!==Number(b.qty)||String(a.v||'')!==String(b.v||'');
   });
+  const yieldChanged=yieldN!==prevYield;
   let logged=false;
-  if(d.items.length&&changed){
+  if(!d.items.length&&i>=0&&prev){
+    /* resep dihapus: riwayat tetap menyimpan komposisi terakhir yang dihapus */
+    if(!Array.isArray(store.recipeLog))store.recipeLog=[];
+    store.recipeLog.push({id:rid('rl'),productId:d.pid,t:Date.now(),items:beforeItems.slice(),
+      yield:prevYield,by:actorName(),note:'Menghapus resep'});
+    if(store.recipeLog.length>500)store.recipeLog=store.recipeLog.slice(-500);
+    logged=true;
+  }else if(d.items.length&&(itemsChanged||yieldChanged)){
     if(!Array.isArray(store.recipeLog))store.recipeLog=[];
     store.recipeLog.push({id:rid('rl'),productId:d.pid,t:Date.now(),items:d.items.slice(),
-      by:actorName(),note:beforeItems.length?'Mengubah komposisi resep':'Membuat resep baru'});
+      yield:yieldN,by:actorName(),
+      note:!beforeItems.length?'Membuat resep baru'
+        :(itemsChanged?'Mengubah komposisi resep':'Mengubah jumlah porsi per batch')});
     if(store.recipeLog.length>500)store.recipeLog=store.recipeLog.slice(-500);
     logged=true;
   }
   if(!saveStore()){
     if(logged)store.recipeLog.pop();
-    if(prev&&i>=0)store.recipes[i]=prev;
-    else if(i>=0)store.recipes.splice(i,1);
-    else store.recipes.pop();
+    /* pengembalian harus kembali ke keadaan sebelum: resep yang tadi dihapus harus
+       DISISIPKAN kembali di indeksnya (dulu ditimpa → resep tetangga hilang) */
+    if(!d.items.length&&i>=0&&prev)store.recipes.splice(i,0,prev);
+    else if(prev&&i>=0)store.recipes[i]=prev;
+    else if(i<0)store.recipes.pop();
     toast('Gagal menyimpan resep.');return;
   }
   recipeDraft=null;closeModal();render('recipes',true);
@@ -1885,7 +1935,8 @@ function applyBom(order){
     const pid=p?p.id:(d.pid||'');
     const r=pid?recipeOf(pid):null;
     if(!r)return;
-    bomUsage(r,qty,d.variant||'').forEach(u=>{
+    let dcogs=0;   /* COGS baris ini — ikut di-snapshot ke pesanan */
+    bomUsage(r,portionsMult(r,qty),d.variant||'').forEach(u=>{
       const x=invById(u.invId);if(!x)return;
       if(u.qty<=0)return;
       /* KEBIJAKAN STOK NEGATIF: pemotongan tidak pernah membuat stok di bawah 0.
@@ -1902,6 +1953,7 @@ function applyBom(order){
         pushStockLog(x.id,-take,'bom',order.id,x.cost,
           {note:lack>0?('Kurang '+fmtQty(lack)+' '+x.unit+' · dipakai sebersedia'):''});
         cogs+=take*(Number(x.cost)||0);
+        dcogs+=take*(Number(x.cost)||0);
         const hit=snap.find(s=>String(s.invId)===String(u.invId));
         if(hit)hit.qty+=take;else snap.push({invId:String(u.invId),qty:take});
       }else{
@@ -1910,6 +1962,9 @@ function applyBom(order){
       }
       touched=true;
     });
+    /* Snapshot per baris: laporan per produk memakai angka transaksi ini,
+       bukan resep aktif — perubahan harga/resep berikutnya tidak mengubahnya. */
+    d.cogs=Math.round(dcogs*100)/100;
   });
   order.bomLines=snap;
   order.cogs=Math.round(cogs);
@@ -1932,13 +1987,13 @@ function restockOrder(o){
     }
   });
   let lines=Array.isArray(o.bomLines)?o.bomLines:null;
-  if(!lines){   /* pesanan lama: pakai resep yang berlaku saat ini */
+  if(!lines){   /* pesanan lama: pakai resep yang berlaku saat ini (yield-aware) */
     lines=[];
     (o.detail||[]).forEach(d=>{
       const qty=Number(d.qty)||0;if(!qty)return;
       const p=d.pid?productById(d.pid):products.find(x=>x.name===d.name);
       const r=p?recipeOf(p.id):null;
-      if(r)bomUsage(r,qty,d.variant||'').forEach(u=>lines.push(u));
+      if(r)bomUsage(r,portionsMult(r,qty),d.variant||'').forEach(u=>lines.push(u));
     });
   }
   lines.forEach(l=>{
@@ -2603,7 +2658,7 @@ function orderCogs(o){
     const p=d.pid?productById(d.pid):products.find(x=>x.name===d.name);
     const r=p?recipeOf(p.id):null;
     if(!r)return n;
-    return bomUsage(r,q,d.variant||'').reduce((m,u)=>{
+    return bomUsage(r,portionsMult(r,q),d.variant||'').reduce((m,u)=>{
       const x=invById(u.invId);
       return m+u.qty*(x?Number(x.cost)||0:0);
     },n);
@@ -3071,17 +3126,21 @@ function reportHpp(range){
   const sold={};
   list.forEach(o=>(o.detail||[]).forEach(d=>{
     const k=String(d.pid||d.name||'');if(!k)return;
-    const s=sold[k]||(sold[k]={qty:0,rev:0});
-    s.qty+=Number(d.qty)||0;s.rev+=(Number(d.price)||0)*(Number(d.qty)||0);
+    const s=sold[k]||(sold[k]={qty:0,rev:0,cogs:0,miss:0});
+    const q=Number(d.qty)||0;
+    s.qty+=q;s.rev+=(Number(d.price)||0)*q;
+    /* HPP terjual memakai snapshot COGS per baris pesanan; pesanan lama tanpa
+       snapshot dihitung dari resep aktif (sama seperti orderCogs). */
+    if(typeof d.cogs==='number'&&isFinite(d.cogs))s.cogs+=d.cogs;else s.miss+=q;
   }));
   const rows=products.length?products.map(p=>{
     const r=recipeOf(p.id);
-    const y=r&&Number(r.yield)>0?Number(r.yield):1;
+    const y=recipeYield(r);
     const total=r?bomCost(r):0;
     const per=total/y;
     const price=Number(p.price)||0;
-    const s=sold[p.id]||{qty:0,rev:0};
-    const cogs=Math.round(per*s.qty);
+    const s=sold[p.id]||{qty:0,rev:0,cogs:0,miss:0};
+    const cogs=Math.round(s.cogs+per*s.miss);
     return `<tr><td><b>${esc(p.name)}</b><span class="subcell">${r?(r.items.length+' baris resep'+(y>1?' · '+y+' porsi':'')):'<span class="status cancelled">tanpa resep</span>'}</span></td>
       <td style="text-align:right">${money(per)}</td>
       <td style="text-align:right">${money(price)}</td>
@@ -3094,20 +3153,26 @@ function reportHpp(range){
   }).join(''):'<tr><td colspan="9" class="empty-state">Belum ada produk. Tambahkan menu dulu di halaman <b>Menu &amp; produk</b>.</td></tr>';
   const withRecipe=products.filter(p=>recipeOf(p.id)).length;
   const avgFc=withRecipe?Math.round(products.filter(p=>recipeOf(p.id)&&Number(p.price)>0)
-    .reduce((n,p)=>n+(bomCost(recipeOf(p.id))/(Number(p.price)||1))*100,0)/Math.max(1,products.filter(p=>recipeOf(p.id)&&Number(p.price)>0).length)):0;
+    .reduce((n,p)=>n+((bomCost(recipeOf(p.id))/recipeYield(recipeOf(p.id)))/(Number(p.price)||1))*100,0)/Math.max(1,products.filter(p=>recipeOf(p.id)&&Number(p.price)>0).length)):0;
   const csv=[['laporan','hpp_resep'],['periode',range.label+' ('+range.from+' s/d '+range.to+')'],[],
     ['produk','hpp_per_porsi','harga_jual','laba_kotor','food_cost_pct','terjual','hpp_terjual','laba_perioda']];
   products.forEach(p=>{
-    const r=recipeOf(p.id);const y=r&&Number(r.yield)>0?Number(r.yield):1;
-    const per=r?bomCost(r)/y:0;const s=sold[p.id]||{qty:0,rev:0};
+    const r=recipeOf(p.id);const per=r?bomCost(r)/recipeYield(r):0;
+    const s=sold[p.id]||{qty:0,rev:0,cogs:0,miss:0};
+    const hc=Math.round(s.cogs+per*s.miss);
     csv.push([p.name,Math.round(per),p.price,Math.round((Number(p.price)||0)-per),
-      p.price?Math.round(per/(Number(p.price)||1)*100):'',s.qty,Math.round(per*s.qty),Math.round(s.rev-per*s.qty)]);
+      p.price?Math.round(per/(Number(p.price)||1)*100):'',s.qty,hc,Math.round(s.rev-hc)]);
   });
+  const hppSold=Math.round(products.reduce((n,p)=>{
+    const s=sold[p.id];if(!s)return n;
+    const r=recipeOf(p.id);
+    return n+s.cogs+(r?bomCost(r)/recipeYield(r):0)*s.miss;
+  },0));
   return{
     stats:[
       repStat('Produk ber-resep',withRecipe+' / '+products.length,'terhubung ke persediaan','✓',products.length-withRecipe+' belum'),
       repStat('Rata-rata food cost',avgFc+'%',avgFc>50?'⚠ di atas 50%':'ideal < 30%','⌁',''),
-      repStat('HPP terjual periode ini',money(products.reduce((n,p)=>{const r=recipeOf(p.id);if(!r)return n;const y=Number(r.yield)>0?Number(r.yield):1;return n+(bomCost(r)/y)*((sold[p.id]||{}).qty||0)},0)),'dari resep aktif','↘',range.label),
+      repStat('HPP terjual periode ini',money(hppSold),'snapshot per transaksi','↘',range.label),
       repStat('Bahan tersedia',store.inventory.length+' jenis',money(invValue())+' nilai','▧','')
     ],
     panels:[
@@ -3116,7 +3181,7 @@ function reportHpp(range){
         <button class="link-btn" data-page="recipes">Kelola resep →</button></div>
         <div class="table-wrap"><table><thead><tr><th>Produk</th><th style="text-align:right">HPP/ps</th><th style="text-align:right">Harga jual</th><th style="text-align:right">Laba kotor</th><th>Food cost</th><th style="text-align:right">Terjual</th><th style="text-align:right">HPP terjual</th><th style="text-align:right">Laba periode</th><th style="text-align:right">Drill-down</th></tr></thead>
         <tbody>${rows}</tbody></table></div>
-        <div class="hint">Food cost % = HPP per porsi ÷ harga jual. Ubah komposisi resep di halaman <b>Resep / BOM</b> — perubahan tercatat di riwayat resep.</div></div>`
+        <div class="hint">Food cost % = HPP per porsi ÷ harga jual. Kolom <b>HPP terjual</b> &amp; <b>Laba periode</b> memakai snapshot COGS tiap transaksi — harga beli/resep berubah tidak mengubah angka transaksi lama. Ubah komposisi resep di halaman <b>Resep / BOM</b> — perubahan tercatat di riwayat resep.</div></div>`
     ],
     csv:csv
   };
@@ -3277,15 +3342,21 @@ function openRepDrill(type,key){
     const p=productById(key);
     const list=repOrders(repRange()).filter(o=>(o.detail||[]).some(d=>String(d.pid)===String(key)));
     const qty=list.reduce((n,o)=>n+(o.detail||[]).filter(d=>String(d.pid)===String(key)).reduce((m,d)=>m+(Number(d.qty)||0),0),0);
+    /* HPP baris: snapshot d.cogs bila ada; pesanan lama memakai resep aktif */
+    const rr=recipeOf(p?p.id:key);
+    const per=rr?bomCost(rr)/recipeYield(rr):0;
+    const lineCogs=d=>(typeof d.cogs==='number'&&isFinite(d.cogs))?d.cogs
+      :per*(Number(d.qty)||0);
     const rows=list.map(o=>{
       const lines=(o.detail||[]).filter(d=>String(d.pid)===String(key));
       const q=lines.reduce((m,d)=>m+(Number(d.qty)||0),0);
       return `<tr><td>${esc(String(o.id))}</td><td>${fmtDate(orderDay(o))}</td><td>${esc(o.guest||'')}</td>
         <td style="text-align:right">${fmtQty(q)}</td>
-        <td class="amount" style="text-align:right">${money(lines.reduce((m,d)=>m+(Number(d.price)||0)*(Number(d.qty)||0),0))}</td></tr>`;
+        <td class="amount" style="text-align:right">${money(lines.reduce((m,d)=>m+(Number(d.price)||0)*(Number(d.qty)||0),0))}</td>
+        <td class="amount" style="text-align:right">${money(Math.round(lines.reduce((m,d)=>m+lineCogs(d),0)))}</td></tr>`;
     }).join('');
     openModal(`<div class="modal-head"><span class="provider-mark" style="--pm:#a97c2c">✽</span><div><b>Penjualan — ${esc(p?p.name:key)}</b><small>${list.length} pesanan · ${fmtQty(qty)} terjual pada ${repRange().label}</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>
-      <div class="table-wrap"><table><thead><tr><th>Pesanan</th><th>Tanggal</th><th>Pelanggan</th><th style="text-align:right">Qty</th><th style="text-align:right">Nilai</th></tr></thead><tbody>${rows||'<tr><td colspan="5" class="empty-state">Belum ada penjualan produk ini pada periode tersebut.</td></tr>'}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Pesanan</th><th>Tanggal</th><th>Pelanggan</th><th style="text-align:right">Qty</th><th style="text-align:right">Nilai</th><th style="text-align:right">HPP (snapshot)</th></tr></thead><tbody>${rows||'<tr><td colspan="6" class="empty-state">Belum ada penjualan produk ini pada periode tersebut.</td></tr>'}</tbody></table></div>
       <div class="modal-actions"><button class="btn" data-action="close-modal">Tutup</button></div>`);
     return;
   }
@@ -4249,12 +4320,22 @@ function cancelRes(id){
   hist.push({at:now,note:'Dibatalkan'});
   r.status='cancelled';r.cancelledAt=now;r.history=hist.slice(-20);r.updatedAt=now;
   const linkedOrders=orders.filter(o=>String(o.resId)===String(r.id)&&o.cls!=='cancelled'&&o.cls!=='served');
-  const orderBackups=linkedOrders.map(o=>({o:o,cls:o.cls,status:o.status}));
-  orderBackups.forEach(b=>{b.o.cls='cancelled';b.o.status='Dibatalkan'});
+  const orderBackups=linkedOrders.map(o=>({o:o,cls:o.cls,status:o.status,restocked:!!o.restocked}));
+  /* Pesanan dapur yang sempat memotong stok (BOM) harus mengembalikannya —
+     sama seperti pembatalan pesanan biasa, dan dijaga `restocked` agar tidak
+     mengembalikan dua kali. Pesanan terjadwal (belum dibayar) tidak memotong
+     apa pun, jadi restockOrder otomatis no-op untuk mereka. */
+  const invBak=store.inventory.map(x=>({x:x,stock:x.stock}));
+  const prodBak=products.map(p=>({p:p,stock:p.stock,sold:p.sold}));
+  const logLen=Array.isArray(store.stockLog)?store.stockLog.length:0;
+  orderBackups.forEach(b=>{restockOrder(b.o);b.o.cls='cancelled';b.o.status='Dibatalkan'});
   store.orders=orders;
   if(!saveStore()){
     Object.assign(r,backup);
-    orderBackups.forEach(b=>{b.o.cls=b.cls;b.o.status=b.status});
+    orderBackups.forEach(b=>{b.o.cls=b.cls;b.o.status=b.status;b.o.restocked=b.restocked});
+    invBak.forEach(b=>{b.x.stock=b.stock});
+    prodBak.forEach(b=>{b.p.stock=b.stock;b.p.sold=b.sold});
+    if(Array.isArray(store.stockLog))store.stockLog.length=Math.min(logLen,store.stockLog.length);
     toast('Gagal menyimpan — reservasi tidak dibatalkan.');return;
   }
   render('reservations');
@@ -5002,6 +5083,7 @@ document.addEventListener('click',e=>{
   if(action.startsWith('recipe-edit:')){openRecipe(arg);return}
   if(action==='recipe-add'){recipeAdd();return}
   if(action.startsWith('recipe-remove:')){recipeRemove(arg);return}
+  if(action==='recipe-sim'){recipeSim();return}
   if(action==='recipe-save'){saveRecipe();return}
   if(action==='journal-add'){openJournalEntry();return}
   if(action==='fin-clear'){finFilter={from:'',to:'',cat:'',method:''};render('finance',true);toast('Filter jurnal direset.');return}
