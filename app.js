@@ -1959,6 +1959,14 @@ function saveRecipe(){
   if(!window.canPerm('recipes','update')){toast('Role Anda tidak punya izin mengubah resep.');return}
   /* baca ulang takaran, varian & jumlah porsi yang diedit pengguna */
   try{readRecipeDraft()}catch(e){toast('Semua takaran harus angka lebih dari 0.');return}
+  /* Baris di kotak INPUT CEPAT belum ditekan "Tambahkan semua baris"?
+     Commit dulu supaya tidak hilang diam-diam saat Simpan — dulu modal
+     menutup tanpa menyimpan apa pun dan baris tetap "Belum ada resep". */
+  const box0=modalEl&&modalEl.querySelector('#bomQuick');
+  if(box0&&String(box0.value||'').trim())recipeQuick();
+  const box1=modalEl&&modalEl.querySelector('#bomQuick');
+  /* baris yang TETAP tertulis = ditolak (bahan tak dikenal / tanpa angka) */
+  const leftLines=(box1?String(box1.value||''):'').split(/\r?\n/).filter(s=>s.trim());
   const i=store.recipes.findIndex(r=>String(r.productId)===String(d.pid));
   const prev=i>=0?Object.assign({},store.recipes[i],{items:(store.recipes[i].items||[]).slice()}):null;
   const beforeItems=prev?prev.items.slice():[];
@@ -1966,8 +1974,17 @@ function saveRecipe(){
   const rec={id:i>=0?store.recipes[i].id:rid('rc'),productId:d.pid,items:d.items};
   if(yieldN>1)rec.yield=yieldN;
   if(!d.items.length){
+    /* SEMUA baris ditolak → jangan tutup modal & jangan hapus resep:
+       baris masih ada di kotak dan pesan menyebut baris yang bermasalah */
+    if(leftLines.length){
+      toast('Tidak ada bahan yang masuk — '+leftLines.length+' baris ditolak: "'+leftLines[0].trim()+'" — periksa nama bahan di Persediaan.');
+      return;
+    }
     if(i>=0)store.recipes.splice(i,1);
-    else{closeModal();recipeDraft=null;return}
+    /* resep BARU tanpa bahan: jangan tutup modal diam-diam — beri tahu user
+       bahwa belum ada yang bisa disimpan (dulu modal tertutup, baris tetap
+       "Belum ada resep" tanpa keterangan apa pun) */
+    else{toast('Belum ada bahan pada resep — isi kotak input cepat atau pilih bahan lalu klik Tambah.');return}
   }else if(i>=0){
     store.recipes[i]=rec;
   }else{
@@ -2007,7 +2024,8 @@ function saveRecipe(){
     toast('Gagal menyimpan resep.');return;
   }
   recipeDraft=null;closeModal();render('recipes',true);
-  toast(d.items.length?'Resep tersimpan · '+d.items.length+' baris · '+yieldN+' porsi per batch. Riwayat resep dicatat.':'Resep dihapus untuk produk ini.');
+  const warn=leftLines.length?' · '+leftLines.length+' baris input cepat tidak ikut (tidak dikenali): "'+leftLines[0].trim()+'"':'';
+  toast(d.items.length?'Resep tersimpan · '+d.items.length+' baris · '+yieldN+' porsi per batch. Riwayat resep dicatat.'+warn:'Resep dihapus untuk produk ini.');
 }
 
 /* ---------- Pemotongan stok otomatis (BOM) saat pesanan dibayar ----------
