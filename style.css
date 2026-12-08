@@ -3253,3 +3253,402 @@ img{height:auto}
 .rep-bar:hover i{filter:brightness(1.12);transform:translateY(-2px)}
 .rep-bar span{font-size:10px;color:var(--muted);font-weight:700;white-space:nowrap}
 @media(max-width:640px){.rep-chart{height:150px}.rep-bar span{font-size:9px}}
+
+/* ============================================================
+   25. RESEP & BOM STUDIO + MENU BOM + KDS TAKARAN
+   ============================================================ */
+.num-in,.num-cell,.bom-td-sub,.bom-price-pill,.bom-sim-line b,.bom-hpp-callout strong,.bom-price-in,.bom-kpi-mini b,.bom-ratio-legend b,.mbom-sub,.mbom-summary b{
+  font-variant-numeric:tabular-nums;
+}
+
+/* --- Top Studio Bar --- */
+.bom-studio{display:flex;flex-direction:column;gap:18px;max-width:1360px}
+.bom-topbar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  padding:4px 0 2px}
+.bom-crumb-group{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.bom-crumb-back{background:none;border:0;padding:4px 2px;font:600 14px/1.2 inherit;color:var(--muted);
+  cursor:pointer;transition:color .16s ease}
+.bom-crumb-back:hover{color:var(--ink)}
+.bom-crumb-sep{color:var(--muted);opacity:.6;font-size:16px;line-height:1}
+.bom-studio-title{margin:0;font:700 20px/1.25 'Plus Jakarta Sans',system-ui,sans-serif;color:var(--ink);
+  letter-spacing:-.015em}
+.bom-title-var{font-weight:500;color:var(--muted)}
+.bom-status-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;
+  font:600 12px/1 inherit;border:1px solid transparent;cursor:pointer;transition:transform .12s ease,opacity .15s ease}
+.bom-status-pill.is-active{background:#e4f7ec;color:#176b3a;border-color:#bfe8cf}
+.bom-status-pill.is-draft{background:var(--sand);color:var(--muted);border-color:var(--line)}
+.bom-status-pill:hover:not(:disabled){opacity:.88}
+.bom-top-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bom-btn-dup{background:var(--white);border:1px solid var(--line-hover);color:var(--ink);font-weight:600}
+.bom-btn-save{padding:10px 18px;font-weight:700;letter-spacing:-.01em}
+
+/* --- 2-Column Studio Grid --- */
+.bom-studio-grid{display:grid;grid-template-columns:minmax(0,1fr) 296px;gap:16px;align-items:start}
+.bom-studio-main{display:flex;flex-direction:column;gap:16px;min-width:0}
+.bom-studio-side{position:sticky;top:76px;min-width:0}
+
+/* --- Cards --- */
+.bom-card{background:var(--white);border:1px solid var(--line);border-radius:16px;padding:18px 20px;
+  box-shadow:0 1px 2px rgba(43,30,18,.03),0 8px 24px -18px rgba(43,30,18,.18)}
+.bom-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.bom-card-head h2{margin:0;font:700 15.5px/1.3 'Plus Jakarta Sans',system-ui,sans-serif;color:var(--ink)}
+.bom-card-sub{margin:4px 0 0;font-size:12px;color:var(--muted);line-height:1.45}
+.bom-card-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bom-var-sim{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);font-weight:600}
+.bom-var-sim .input-sm{width:auto;min-width:140px}
+
+/* --- Card 1: Produk & Yield --- */
+.bom-meta-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(96px,.75fr) minmax(0,1fr) minmax(134px,1fr);gap:10px;align-items:end}
+.bom-meta-item{display:flex;flex-direction:column;gap:5px;min-width:0}
+.bom-meta-item label{font-size:11.5px;font-weight:600;color:var(--muted)}
+.bom-meta-in{width:100%;min-width:0;height:38px;padding:0 10px;border-radius:10px;border:1px solid var(--line);
+  background:var(--panel-2);color:var(--ink);font:600 13px/1.2 inherit;box-sizing:border-box;
+  transition:border-color .15s ease,background .15s ease}
+.bom-meta-in:focus{outline:none;border-color:var(--gold);background:var(--white)}
+.bom-yield-wrap{display:grid;grid-template-columns:46px minmax(0,1fr);gap:5px}
+.bom-yield-wrap .num-in{text-align:center;padding:0 4px}
+.bom-yield-unit{padding:0 6px}
+
+/* --- Card 2: Komposisi Bahan Baku & Kemasan --- */
+.table-wrap.bom-table-wrap{overflow:visible;margin:0;padding:0}
+.bom-comp-table{width:100%;border-collapse:separate;border-spacing:0 6px;table-layout:fixed;min-width:0}
+.bom-comp-table thead th{text-align:left;padding:0 5px 8px;font:600 11.5px/1.2 inherit;color:var(--muted);
+  text-transform:none;letter-spacing:0;background:none;border-bottom:1px solid var(--line);white-space:nowrap}
+.bom-comp-table thead th:first-child{padding-left:0}
+.bom-comp-table thead th.col-sub{text-align:right}
+.bom-comp-table thead th.col-qty{width:64px}
+.bom-comp-table thead th.col-unit{width:80px}
+.bom-comp-table thead th.col-waste{width:64px}
+.bom-comp-table thead th.col-price{width:102px}
+.bom-comp-table thead th.col-sub{width:86px}
+.bom-comp-table thead th.col-act{width:30px}
+.bom-comp-table tbody tr:hover{background:transparent}
+.bom-comp-table tbody td{padding:3px 4px;border-top:0;vertical-align:middle;font-size:13px;white-space:nowrap}
+.bom-comp-table tbody td:first-child{padding-left:0;font-weight:500}
+.bom-comp-table tbody td:last-child{padding-right:0}
+.bom-name-cell{display:flex;align-items:center;gap:5px;min-width:0}
+.bom-grip{color:var(--muted);opacity:.4;display:inline-flex;align-items:center;flex:0 0 auto}
+.bom-cell-in{width:100%;min-width:0;height:36px;padding:0 8px;border-radius:8px;border:1px solid var(--line);
+  background:var(--white);color:var(--ink);font:500 12.5px/1.2 inherit;box-sizing:border-box;
+  transition:border-color .15s ease,box-shadow .15s ease}
+.bom-cell-in:hover:not(:disabled){border-color:var(--line-hover)}
+.bom-cell-in:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(var(--gold-rgb),.14)}
+.bom-pick-sel{font-weight:600;min-width:0;flex:1 1 auto;padding-right:4px}
+.bom-unit-sel{padding:0 4px 0 6px}
+.bom-cell-static{display:inline-flex;align-items:center;justify-content:center;width:100%;height:36px;
+  border-radius:8px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink-soft);
+  font:500 12.5px/1 inherit;box-sizing:border-box}
+.bom-sub-badge{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;
+  border-radius:7px;background:#e8f6ee;color:#1f7a46;flex:0 0 auto}
+.bom-kind-tag{flex:0 0 auto;padding:4px 7px;border-radius:6px;border:1px solid var(--line);
+  background:var(--panel-2);color:var(--muted);font:600 10px/1 inherit;cursor:pointer;white-space:nowrap;
+  transition:all .15s ease}
+.bom-kind-tag:hover{border-color:var(--gold);color:var(--ink)}
+.bom-kind-tag.is-pack{background:rgba(var(--gold-rgb),.16);border-color:rgba(var(--gold-rgb),.45);color:var(--gold-deep)}
+.bom-var-pill{flex:0 0 auto;max-width:92px;height:28px;padding:0 4px;border-radius:6px;border:1px solid var(--line);
+  background:var(--panel-2);color:var(--ink-soft);font:600 10.5px/1 inherit}
+.bom-waste-box{position:relative;display:flex;align-items:center}
+.bom-waste-box .bom-cell-in{padding:0 20px 0 6px;text-align:right}
+.bom-waste-box span{position:absolute;right:7px;font:600 11.5px/1 inherit;color:var(--muted);pointer-events:none}
+.bom-td-qty .bom-cell-in{text-align:right;font-weight:600;padding:0 7px}
+.bom-price-pill{display:inline-flex;align-items:center;justify-content:flex-start;width:100%;height:36px;
+  padding:0 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel-2);
+  color:var(--ink-soft);font:500 11.5px/1 inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
+.bom-td-sub{text-align:right;font:700 13px/1.2 inherit;color:var(--ink);white-space:nowrap}
+.bom-del-btn{width:28px;height:28px;border-radius:7px;border:1px solid transparent;background:transparent;
+  color:var(--muted);display:inline-grid;place-items:center;cursor:pointer;transition:all .14s ease}
+.bom-del-btn:hover{background:rgba(192,86,63,.12);color:var(--red);border-color:rgba(192,86,63,.28)}
+.bom-empty-row{text-align:center;padding:28px 14px!important;color:var(--muted);font-size:13px;white-space:normal!important;
+  background:var(--panel-2);border-radius:12px}
+.bom-add-bar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding-top:12px;margin-top:6px;
+  border-top:1px solid var(--line)}
+.bom-add-link{background:none;border:0;padding:6px 4px;font:700 13px/1.2 inherit;color:var(--gold-deep);
+  cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:opacity .14s ease}
+.bom-add-link:hover:not(:disabled){opacity:.78;text-decoration:underline;text-underline-offset:3px}
+.bom-add-link:disabled{opacity:.4;cursor:not-allowed}
+.bom-add-link.secondary{color:var(--ink-soft);font-weight:600}
+.bom-no-inv{font-size:12px;color:var(--muted)}
+.bom-quick-panel{margin:0 0 14px;padding:12px 14px;border-radius:12px;border:1px dashed var(--line-hover);background:var(--panel-2)}
+
+/* --- Card 3: Overhead, Notes & Batch Sim --- */
+.bom-card-extras{padding:18px 22px}
+.bom-extras-grid{display:grid;grid-template-columns:240px minmax(0,1fr);gap:14px}
+.bom-batch-sim{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.bom-batch-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;font-weight:600;color:var(--ink-soft)}
+.bom-batch-row .input-sm{width:84px;text-align:center}
+.bom-sim-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
+.bom-sim-chip{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;
+  background:var(--panel-2);border:1px solid var(--line);font-size:11.5px;font-weight:600;color:var(--ink-soft)}
+.bom-sim-chip.is-short{background:rgba(192,86,63,.1);border-color:rgba(192,86,63,.4);color:var(--red-dark)}
+.bom-sim-tot{margin-top:8px;font-size:12.5px;color:var(--ink-soft)}
+.bom-sim-tot b{color:var(--ink)}
+
+/* --- Right Sidebar: Simulasi Biaya & HPP (Real-time) --- */
+.bom-sim-card{background:var(--white);border:1px solid var(--line);border-radius:16px;padding:22px;
+  box-shadow:0 2px 4px rgba(43,30,18,.03),0 14px 32px -20px rgba(43,30,18,.22);display:flex;flex-direction:column;gap:14px}
+.bom-sim-title{margin:0;font:700 15.5px/1.3 'Plus Jakarta Sans',system-ui,sans-serif;color:var(--ink)}
+.bom-sim-lines{display:flex;flex-direction:column;gap:10px}
+.bom-sim-line{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13.5px;color:var(--ink-soft)}
+.bom-sim-line b{font-weight:700;color:var(--ink)}
+.bom-sim-div{position:relative;text-align:center;margin:2px 0}
+.bom-sim-div::before{content:'';position:absolute;left:0;right:0;top:50%;height:1px;background:var(--line)}
+.bom-sim-div span{position:relative;background:var(--white);padding:0 10px;font-size:11px;font-weight:600;color:var(--muted)}
+.bom-hpp-callout{background:var(--panel-2);border:1px solid var(--line);border-radius:14px;padding:16px 18px;
+  display:flex;flex-direction:column;gap:5px}
+.bom-hpp-callout span{font-size:13px;font-weight:600;color:var(--ink-soft)}
+.bom-hpp-callout strong{font:800 28px/1.15 'Plus Jakarta Sans',system-ui,sans-serif;color:var(--ink);letter-spacing:-.025em}
+.bom-price-block{display:flex;flex-direction:column;gap:6px;padding-top:2px}
+.bom-price-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted);font-weight:600}
+.bom-price-edit{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:10px;
+  border:1px solid var(--line);background:var(--panel-2);transition:border-color .15s ease,background .15s ease}
+.bom-price-edit:focus-within{border-color:var(--gold);background:var(--white)}
+.bom-rp{font:700 15px/1 inherit;color:var(--muted)}
+.bom-price-in{width:100%;border:0;background:transparent;font:700 18px/1.3 'Plus Jakarta Sans',system-ui,sans-serif;
+  color:var(--ink);outline:none;padding:2px 0}
+.bom-margin-block{display:flex;flex-direction:column;align-items:flex-start;gap:7px}
+.bom-margin-label{font-size:12.5px;font-weight:600;color:var(--muted)}
+.bom-margin-pill{display:inline-flex;align-items:center;padding:6px 13px;border-radius:999px;
+  font:700 13.5px/1.2 inherit;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bom-margin-pill.sm{padding:3px 9px;font-size:11px}
+.bom-margin-pill.good{background:#def5e7;color:#146838}
+.bom-margin-pill.warn{background:#fef1d6;color:#935708}
+.bom-margin-pill.bad{background:#fde4df;color:#a52c1b}
+.bom-kpi-mini{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 12px;border-radius:11px;
+  background:var(--panel-2);border:1px solid var(--line)}
+.bom-kpi-mini span{display:block;font-size:11px;color:var(--muted);font-weight:600}
+.bom-kpi-mini b{display:block;font-size:13.5px;color:var(--ink);margin-top:2px}
+.bom-ratio-block{display:flex;flex-direction:column;gap:10px;padding-top:8px;border-top:1px solid var(--line)}
+.bom-ratio-track{display:flex;height:9px;border-radius:999px;overflow:hidden;background:var(--sand)}
+.bom-ratio-raw{display:block;height:100%;background:var(--gold-deep);transition:width .24s cubic-bezier(.22,1,.36,1)}
+.bom-ratio-pack{display:block;height:100%;background:var(--line-hover);transition:width .24s cubic-bezier(.22,1,.36,1)}
+.bom-ratio-legend{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--ink-soft)}
+.bom-ratio-legend>div{display:flex;align-items:center;gap:8px}
+.bom-ratio-legend b{margin-left:auto;color:var(--ink)}
+.bom-dot{width:8px;height:8px;border-radius:999px;flex:0 0 auto}
+.bom-dot.raw{background:var(--gold-deep)}
+.bom-dot.pack{background:var(--line-hover)}
+.bom-sim-foot{margin:2px 0 0;font-size:11.5px;line-height:1.5;color:var(--muted)}
+
+/* --- Master List (Daftar Resep & BOM) --- */
+.bom-list-head{gap:12px;flex-wrap:wrap}
+.bom-list-tools .input-sm{min-width:220px}
+.bom-filter-bar{display:flex;gap:8px;flex-wrap:wrap;padding:0 16px 12px}
+.bom-list-table th,.bom-list-table td{padding:10px 10px}
+.bom-list-table td:nth-child(2){white-space:normal;min-width:170px}
+.bom-ing-chips{display:flex;flex-wrap:wrap;gap:4px}
+.bom-ing-chip{display:inline-flex;align-items:center;padding:3px 7px;border-radius:7px;
+  background:var(--panel-2);border:1px solid var(--line);font-size:11px;color:var(--ink-soft);white-space:nowrap}
+.bom-ing-more{display:inline-flex;align-items:center;padding:3px 7px;border-radius:7px;
+  background:var(--sand);font-size:11px;font-weight:700;color:var(--muted)}
+.num-cell{text-align:right;white-space:nowrap}
+
+/* --- Menu Modal Inline BOM Section --- */
+.mbom-box{margin-top:14px;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:var(--panel-2)}
+.mbom-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.mbom-head b{display:block;font-size:13.5px;color:var(--ink)}
+.mbom-head small{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+.mbom-cols{display:grid;grid-template-columns:minmax(0,1fr) 74px 86px 64px 86px 28px;gap:7px;
+  padding:0 2px 5px;font-size:11px;font-weight:600;color:var(--muted)}
+.mbom-list{display:flex;flex-direction:column;gap:7px}
+.mbom-row{display:grid;grid-template-columns:minmax(0,1fr) 74px 86px 64px 86px 28px;gap:7px;align-items:center}
+.mbom-row .input-sm,.mbom-row select.input-sm{width:100%!important;min-width:0;box-sizing:border-box;height:34px;
+  background-image:none;padding:0 7px}
+.mbom-row .num-in{text-align:right}
+.mbom-waste-wrap{position:relative;display:flex;align-items:center;min-width:0}
+.mbom-waste-wrap .input-sm{padding-right:20px!important;width:100%!important}
+.mbom-waste-wrap span{position:absolute;right:7px;font-size:11px;font-weight:600;color:var(--muted);pointer-events:none}
+.mbom-sub{text-align:right;font-size:12px;font-weight:700;color:var(--ink);white-space:nowrap}
+.icon-x{width:28px;height:28px;border-radius:7px;border:1px solid var(--line);background:var(--white);
+  color:var(--muted);cursor:pointer;font-size:15px;line-height:1;display:grid;place-items:center}
+.icon-x:hover{color:var(--red);border-color:rgba(192,86,63,.4)}
+.mbom-empty{font-size:12px;color:var(--muted);padding:10px 12px;border-radius:10px;background:var(--white);border:1px dashed var(--line-hover);line-height:1.5}
+.mbom-foot{margin-top:9px}
+.mbom-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px;
+  padding:10px 12px;border-radius:11px;background:var(--white);border:1px solid var(--line)}
+.mbom-summary>div{display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+.mbom-summary span{font-size:11px;font-weight:600;color:var(--muted)}
+.mbom-summary b{font-size:14px;color:var(--ink)}
+.mbom-summary b.pos{color:#176b3a}
+.mbom-summary b.neg{color:var(--red)}
+
+/* --- Product Card Margin & Recipe Strip --- */
+.product-bom-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 6px;padding:6px 9px;
+  border-radius:9px;background:var(--panel-2);border:1px solid var(--line);font-size:11.5px}
+.product-bom-bar.empty{background:transparent;border-style:dashed;padding:4px 9px}
+.pbm-hpp{color:var(--muted);font-weight:600;font-variant-numeric:tabular-nums}
+.pbm-link{margin-left:auto;background:none;border:0;padding:0;font:700 11.5px/1.2 inherit;
+  color:var(--gold-deep);cursor:pointer}
+.pbm-link:hover{text-decoration:underline;text-underline-offset:2px}
+
+/* --- Kitchen Display (KDS) Recipe Enhancements --- */
+.ticket-var{display:inline-block;padding:1px 6px;border-radius:6px;background:var(--sand);
+  color:var(--ink-soft);font-size:10px;font-weight:600;margin-left:4px}
+.ticket-bom-ok{color:#1a7a42;font-weight:700}
+.ticket-rec-note{margin-top:3px;padding-top:3px;border-top:1px dashed var(--line);color:var(--ink-soft);font-style:italic}
+.ticket-rec-peek{margin:4px 0 6px}
+.ticket-rec-peek summary{cursor:pointer;font-size:10px;font-weight:700;color:var(--gold-deep);list-style:none}
+.ticket-rec-peek summary::-webkit-details-marker{display:none}
+.ticket-peek-list{list-style:none;margin:4px 0 2px;padding:4px 0 4px 9px;border-left:2px solid var(--line-hover);
+  font-size:9.5px;line-height:1.55;color:var(--muted)}
+
+/* --- Midnight Dark Theme Parity --- */
+html[data-theme="midnight"] .bom-status-pill.is-active{background:rgba(52,211,153,.14);color:#6ee7b7;border-color:rgba(52,211,153,.35)}
+html[data-theme="midnight"] .bom-margin-pill.good{background:rgba(52,211,153,.16);color:#6ee7b7}
+html[data-theme="midnight"] .bom-margin-pill.warn{background:rgba(251,191,36,.16);color:#fcd34d}
+html[data-theme="midnight"] .bom-margin-pill.bad{background:rgba(248,113,113,.16);color:#fca5a5}
+html[data-theme="midnight"] .bom-sub-badge{background:rgba(52,211,153,.16);color:#6ee7b7}
+html[data-theme="midnight"] .mbom-summary b.pos,
+html[data-theme="midnight"] .ticket-bom-ok{color:#6ee7b7}
+
+/* --- Responsive Breakpoints --- */
+@media(max-width:1060px){
+  .bom-studio-grid{grid-template-columns:1fr}
+  .bom-studio-side{position:static}
+  .bom-meta-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:720px){
+  .table-wrap.bom-table-wrap{overflow-x:auto;overflow-y:hidden}
+  .bom-comp-table{min-width:580px}
+  .bom-crumb-sep{display:none}
+  .bom-card,.bom-sim-card{padding:16px}
+  .bom-meta-grid,.bom-extras-grid{grid-template-columns:1fr}
+  .mbom-cols{display:none}
+  .mbom-row{grid-template-columns:1fr 1fr;gap:6px;padding:8px;border-radius:10px;background:var(--white);border:1px solid var(--line)}
+  .mbom-row select[data-mbom-inv]{grid-column:span 2}
+  .mbom-summary{grid-template-columns:1fr}
+}
+
+/* ============================================================
+   26. BRAND IDENTITY SVG, UNIFIED ICON SYSTEM, FORM & LAYOUT POLISH
+   ============================================================ */
+::selection{background:rgba(var(--gold-rgb),.24);color:var(--ink)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
+
+/* --- Unified 1.8px-stroke SVG Icon System (zero emoji/unicode icons) --- */
+.ui-ico{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.85;
+  stroke-linecap:round;stroke-linejoin:round;display:block;flex:0 0 auto}
+.ui-ico.sm{width:14px;height:14px}
+.rasa-mark-svg{width:21px;height:21px;display:block}
+.nav-item>span{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:0 0 auto}
+.branch-icon,.chevron,.help-icon,.icon-btn,.icon-btn .bell{display:inline-flex;align-items:center;justify-content:center}
+@media(max-width:760px){.mobile-menu{display:inline-flex;align-items:center;justify-content:center}}
+.icon-btn .bell{line-height:1}
+.tabbar .nav-item>span{display:inline-flex;align-items:center;justify-content:center;height:20px}
+.tabbar .ui-ico{width:18px;height:18px}
+.brand-mark{display:grid;place-items:center}
+.name-preview .np-mark{display:grid;place-items:center}
+
+/* --- Clean Single-Caret Select Controls Across Entire App --- */
+select.input,select.bom-meta-in,select.bom-cell-in,select.bom-var-pill,.mbom-row select.input-sm{
+  -webkit-appearance:none;
+  -moz-appearance:none;
+  appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a7c69' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")!important;
+  background-repeat:no-repeat!important;
+  background-position:right 9px center!important;
+  background-size:12px 12px!important;
+  padding-right:26px!important;
+  line-height:normal;
+  vertical-align:middle;
+  cursor:pointer;
+}
+select.input::picker-icon,select.bom-meta-in::picker-icon,select.bom-cell-in::picker-icon,select.bom-var-pill::picker-icon,.mbom-row select.input-sm::picker-icon{
+  display:none;
+}
+html[data-theme="midnight"] select.input,
+html[data-theme="midnight"] select.bom-meta-in,
+html[data-theme="midnight"] select.bom-cell-in{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a3acc2' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")!important;
+}
+
+/* --- Studio Topbar & Micro-Interactions Polish --- */
+.bom-crumb-back{display:inline-flex;align-items:center;gap:5px;padding:6px 11px 6px 8px;border-radius:9px;
+  border:1px solid var(--line);background:var(--white);color:var(--ink-soft);font:600 12.5px/1 inherit;
+  cursor:pointer;transition:all .16s ease}
+.bom-crumb-back:hover{border-color:var(--gold);color:var(--ink);background:var(--panel-2)}
+.bom-crumb-sep{font-size:14px;opacity:.45;margin:0 -2px}
+.bom-status-dot{width:6px;height:6px;border-radius:999px;background:currentColor;display:inline-block}
+.bom-btn-dup,.bom-btn-save{display:inline-flex;align-items:center;gap:7px;transition:transform .12s ease,box-shadow .16s ease,border-color .16s ease}
+.bom-btn-dup:active,.bom-btn-save:active,.btn:active{transform:translateY(1px)}
+.bom-comp-table tbody tr{transition:background .14s ease}
+.bom-comp-table tbody tr:hover td{background:rgba(var(--gold-rgb),.045)}
+.bom-comp-table tbody tr:hover td:first-child{border-radius:10px 0 0 10px}
+.bom-comp-table tbody tr:hover td:last-child{border-radius:0 10px 10px 0}
+.bom-card-extras .field>span{text-transform:none;letter-spacing:0;font-size:12px;font-weight:600;color:var(--ink-soft);margin-bottom:6px}
+.bom-card-extras .input{height:38px;border-radius:10px}
+
+/* --- KDS 4-Column Kanban Desktop Alignment --- */
+@media(min-width:1220px){
+  .kitchen-board{grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;align-items:start}
+}
+@media(min-width:760px) and (max-width:1219px){
+  .kitchen-board{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;align-items:start}
+}
+
+/* --- Toast & Floating Alert Stack: Never Overlap Action Buttons or Cart Bar --- */
+.toast{
+  left:50%;
+  right:auto;
+  bottom:22px;
+  transform:translate(-50%,10px);
+  max-width:min(520px,calc(100vw - 32px));
+  text-align:center;
+  font-weight:600;
+  z-index:40;
+}
+.toast.show{transform:translate(-50%,0)}
+.notif-stack{
+  top:auto!important;
+  bottom:22px!important;
+  right:22px!important;
+  z-index:35;
+}
+
+/* --- Persediaan Table Fit (no horizontal action clipping at 1440px) --- */
+.panel table th,.panel table td{padding:10px 11px}
+
+/* --- Modal Success Clean Text Wrap --- */
+.modal-success small{line-height:1.6}
+
+/* --- Direct + Tambah Resep Empty State & Modal --- */
+.bom-empty-cta{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 6px}
+.bom-empty-cta b{font-size:14px;color:var(--ink)}
+.bom-empty-cta p{margin:0;max-width:440px;font-size:12px;color:var(--muted);line-height:1.55}
+.bom-empty-btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px}
+.bom-new-sep{margin-top:6px}
+.bom-new-or{position:relative;text-align:center;margin:8px 0 14px}
+.bom-new-or::before{content:'';position:absolute;left:0;right:0;top:50%;height:1px;background:var(--line)}
+.bom-new-or span{position:relative;background:var(--white);padding:0 10px;font-size:11px;font-weight:600;color:var(--muted)}
+.bom-new-more{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.bom-new-more summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--gold-deep);list-style:none}
+.bom-new-more summary::-webkit-details-marker{display:none}
+.bom-new-more summary:hover{text-decoration:underline;text-underline-offset:3px}
+
+/* --- Kartu Resep Dapur (KDS Modal & Ticket Button) --- */
+.ticket-top-r{display:inline-flex;align-items:center;gap:7px}
+.ticket-rec-btn{padding:2px 8px;border-radius:7px;border:1px solid rgba(var(--gold-rgb),.5);
+  background:var(--gold-tint);color:var(--gold-deep);font:700 10px/1.3 inherit;cursor:pointer;
+  transition:all .15s ease}
+.ticket-rec-btn:hover{background:var(--gold);color:var(--on-accent);border-color:var(--gold)}
+.krec-wrap{display:flex;flex-direction:column;gap:12px;margin:4px 0 8px}
+.krec-sec{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel-2)}
+.krec-sec-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:14px;color:var(--ink)}
+.krec-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.krec-item{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:9px;background:var(--white);
+  border:1px solid var(--line);cursor:pointer;font-size:13px;transition:border-color .14s ease}
+.krec-item:hover{border-color:var(--gold)}
+.krec-item input[type="checkbox"]{width:16px;height:16px;accent-color:var(--gold-deep);cursor:pointer;flex:0 0 auto}
+.krec-item input:checked ~ .krec-qty,
+.krec-item input:checked ~ .krec-name{opacity:.48;text-decoration:line-through}
+.krec-qty{font-weight:800;color:var(--gold-deep);min-width:68px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.krec-name{flex:1 1 auto;color:var(--ink);font-weight:600}
+.krec-name small{font-weight:400;color:var(--muted);font-size:11.5px}
+.krec-note{margin-top:9px;padding:8px 10px;border-radius:9px;background:var(--gold-tint);
+  border:1px solid rgba(var(--gold-rgb),.35);font-size:12px;color:var(--ink-soft);line-height:1.5}
+.krec-empty{font-size:12px;color:var(--muted);font-style:italic}
+
+/* --- Reduced Motion Compliance --- */
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}

@@ -69,13 +69,29 @@ window.RasaInsights = (function () {
       detail: 'Segera tambah stok porsi agar menu tidak kehabisan di jam sibuk.',
       actionLabel: 'Buka menu'
     }));
-    const pending = (typeof orders !== 'undefined' ? orders : []).filter(o => o.cls === 'preparing');
-    if (pending.length) out.push({
-      id: 'kds-' + pending.length, level: 'info', module: 'kitchen',
-      title: pending.length + ' pesanan sedang dimasak',
-      detail: 'Antrean dapur perlu diselesaikan agar tamu tidak menunggu lama.',
-      actionLabel: 'Buka Kitchen Display'
+    const incomingKds = (typeof orders !== 'undefined' ? orders : []).filter(o => o.cls === 'paid');
+    incomingKds.slice(0, 6).forEach(o => {
+      const rec = (window.RASA && typeof window.RASA.orderRecipeData === 'function') ? window.RASA.orderRecipeData(o) : null;
+      const menuLabel = rec ? rec.menuSummary : String(o.items || 'Pesanan baru');
+      const needLine = rec ? rec.shortLine : 'Buka Dapur / KDS untuk melihat detail pesanan.';
+      out.push({
+        id: 'kds-in-' + o.id, level: 'warn', module: 'kitchen', page: 'kitchen', orderId: String(o.id),
+        title: 'Pesanan dapur · ' + o.id + ' (' + menuLabel + ')',
+        detail: needLine,
+        actionLabel: 'Lihat resep & siapkan'
+      });
     });
+    const pending = (typeof orders !== 'undefined' ? orders : []).filter(o => o.cls === 'preparing');
+    if (pending.length) {
+      const first = pending[0];
+      const rec = (window.RASA && typeof window.RASA.orderRecipeData === 'function') ? window.RASA.orderRecipeData(first) : null;
+      out.push({
+        id: 'kds-' + pending.length + '-' + String(first.id || ''), level: 'info', module: 'kitchen', page: 'kitchen', orderId: String(first.id || ''),
+        title: pending.length + ' pesanan sedang dimasak',
+        detail: rec ? (rec.menuSummary + ' · ' + rec.shortLine) : 'Antrean dapur perlu diselesaikan agar tamu tidak menunggu lama.',
+        actionLabel: 'Lihat resep di Dapur'
+      });
+    }
     const ready = (typeof orders !== 'undefined' ? orders : []).filter(o => o.cls === 'ready');
     if (ready.length) out.push({
       id: 'serve-' + ready.length, level: 'info', module: 'antar', page: 'pelayan',
@@ -156,6 +172,7 @@ window.RasaInsights = (function () {
         <span class="alert-icon ${m.cls}">${m.icon}</span>
         <div class="alert-body"><b>${esc(a.title)}</b><small>${esc(a.detail)}</small></div>
         <div class="alert-actions">
+          ${a.orderId ? `<button class="btn btn-primary" data-action="kds-recipe:${esc(String(a.orderId))}">Lihat Resep</button>` : ''}
           <button class="btn btn-ghost" data-page="${page}">${esc(a.actionLabel || 'Buka')} →</button>
           <button class="link-btn" data-action="alert-dismiss:${esc(String(a.id))}">Tandai dibaca</button>
         </div></div>`;
@@ -357,6 +374,7 @@ window.RasaInsights = (function () {
     card.className = 'notif-card lvl-' + (a.level || 'info');
     card.setAttribute('data-notif', String(a.id));
     card.setAttribute('data-page', pageOf(a));
+    if (a.orderId) card.setAttribute('data-order-recipe', String(a.orderId));
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
     card.title = 'Klik untuk membuka ' + (a.actionLabel || 'peringatan ini');
@@ -404,12 +422,12 @@ window.RasaInsights = (function () {
     const all = allAlerts();
     const rows = active.length ? active.slice(0, 8).map(a => {
       const m = levelMeta(a.level);
-      return '<button type="button" class="notif-row lvl-' + a.level + '" data-notif="' + esc(String(a.id)) + '" data-page="' + pageOf(a) + '">' +
+      return '<button type="button" class="notif-row lvl-' + a.level + '" data-notif="' + esc(String(a.id)) + '" data-page="' + pageOf(a) + '"' + (a.orderId ? ' data-order-recipe="' + esc(String(a.orderId)) + '"' : '') + '>' +
         '<span class="notif-icon ' + m.cls + '">' + m.icon + '</span>' +
         '<span class="notif-body"><b>' + esc(a.title) + '</b><small>' + esc(a.detail) + '</small></span>' +
         '</button>';
     }).join('') : '<div class="gs-hint">Tidak ada pemberitahuan baru — semua berjalan lancar. ✔</div>';
-    return '<div class="notif-panel-head"><b>🔔 Pemberitahuan</b><span>' + active.length + ' aktif</span></div>' +
+    return '<div class="notif-panel-head"><b>Pemberitahuan</b><span>' + active.length + ' aktif</span></div>' +
       '<div class="notif-rows">' + rows + '</div>' +
       '<div class="notif-panel-foot"><button type="button" class="btn btn-primary btn-block" data-page="alerts">Buka Alert Center</button>' +
       (all.length && !active.length ? '<button type="button" class="link-btn" data-action="alert-reset">Tampilkan ulang peringatan</button>' : '') +
@@ -485,7 +503,11 @@ window.RasaInsights = (function () {
       const n = e.target.closest('[data-notif]');
       if (n) {
         const id = String(n.getAttribute('data-notif') || '');
+        const oid = String(n.getAttribute('data-order-recipe') || '');
         dismiss(id); removeCard(id); closePanel(); updateBell();
+        if (oid && window.RASA && typeof window.RASA.openKitchenRecipe === 'function') {
+          setTimeout(() => { try { window.RASA.openKitchenRecipe(oid); } catch (_) {} }, 60);
+        }
       }
     }, true);
 

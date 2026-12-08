@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="rasa-logo-title">
+  <title id="rasa-logo-title">RASA Restaurant OS Logo</title>
+  <g id="symbol">
+    <path fill="#1E150E" fill-rule="evenodd" d="M47 32 H139 A56 56 0 0 1 149 143.1 L195.7 224 H147.7 L101 143.1 H79 V224 H35 V44 A12 12 0 0 1 47 32 Z M79 72 V108 H135 A18 18 0 0 0 135 72 Z"/>
+    <circle cx="199" cy="54" r="22" fill="#C9A24B"/>
+  </g>
+</svg>

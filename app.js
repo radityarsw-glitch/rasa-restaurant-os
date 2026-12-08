@@ -291,31 +291,133 @@ function promoteDueScheduled(){
   });
   if(changed){store.orders=orders;saveStore()}
 }
+/* Ringkasan resep & bahan untuk 1 pesanan (dipakai KDS, modal Kartu Resep Dapur, dan notifikasi koki) */
+function kitchenOrderRecipeData(o){
+  const list=(o&&o.detail)||[];
+  const sections=[];
+  const flatNeeds=[];
+  list.forEach(x=>{
+    const qty=Number(x.qty)||1;
+    const r=x.pid?recipeOf(x.pid):null;
+    const rows=[];
+    if(r&&(r.items||[]).length){
+      const mult=portionsMult(r,qty);
+      let usage=[];
+      try{usage=bomUsage(r,mult,x.variant||'')}catch(e){usage=[]}
+      const prefUnit={};
+      const packMap={};
+      (r.items||[]).forEach(it=>{
+        if(it&&it.invId){
+          if(it.u)prefUnit[String(it.invId)]=String(it.u);
+          const m=recipeItemMetrics(it);
+          if(m.isPack)packMap[String(it.invId)]=true;
+        }
+      });
+      usage.forEach(u=>{
+        const iv=invById(u.invId);if(!iv)return;
+        const baseU=String(iv.unit||'');
+        const pu=prefUnit[String(u.invId)]||'';
+        const factor=(pu&&unitKey(pu)!==unitKey(baseU))?unitConvert(baseU,pu):null;
+        let qtyText='',altText='';
+        if(factor&&factor>0){
+          qtyText=fmtQty(roundQ(u.qty*factor))+' '+unitShort(pu);
+          altText=fmtQty(u.qty)+' '+baseU;
+        }else{
+          qtyText=fmtQty(u.qty)+' '+baseU;
+          altText=convLabel(u.qty,baseU);
+        }
+        const isPack=!!packMap[String(u.invId)]||String(iv.cat||'').toLowerCase()==='kemasan';
+        rows.push({name:iv.name,qtyText:qtyText,altText:altText,isPack:isPack});
+        flatNeeds.push(qtyText+' '+iv.name);
+      });
+    }
+    sections.push({
+      name:x.name||'Menu',
+      qty:qty,
+      variant:x.variant||'',
+      hasRecipe:rows.length>0,
+      notes:r&&r.notes?String(r.notes).trim():'',
+      rows:rows
+    });
+  });
+  const menuSummary=list.length?list.map(x=>(Number(x.qty)||1)+'× '+x.name).join(', '):String(o&&o.items||'Pesanan');
+  const shortLine=flatNeeds.length
+    ? ('Butuh: '+flatNeeds.slice(0,5).join(' · ')+(flatNeeds.length>5?' (+'+(flatNeeds.length-5)+' lainnya)':''))
+    : 'Resep bahan baku belum diatur untuk menu ini.';
+  return {menuSummary:menuSummary,shortLine:shortLine,sections:sections,hasAnyRecipe:flatNeeds.length>0};
+}
+function openKitchenRecipe(orderId){
+  const o=orders.find(x=>String(x.id)===String(orderId));
+  if(!o){toast('Pesanan tidak ditemukan.');return}
+  if(!window.canPerm('recipes','read')){toast('Role Anda tidak punya izin membaca resep.');return}
+  const data=kitchenOrderRecipeData(o);
+  const blocks=data.sections.map((sec,si)=>{
+    const body=sec.hasRecipe
+      ? '<ul class="krec-list">'+sec.rows.map((r,ri)=>
+          '<li><label class="krec-item"><input type="checkbox" id="krc_'+si+'_'+ri+'"><span class="krec-qty">'+esc(r.qtyText)+'</span><span class="krec-name">'+esc(r.name)+(r.altText?' <small>('+esc(r.altText)+')</small>':'')+'</span>'+(r.isPack?'<span class="bom-kind-tag is-pack">Kemasan</span>':'')+'</label></li>'
+        ).join('')+'</ul>'
+      : '<div class="krec-empty">Resep &amp; takaran belum diatur untuk produk ini.</div>';
+    const note=sec.notes?'<div class="krec-note"><b>Instruksi dapur:</b> '+esc(sec.notes)+'</div>':'';
+    return '<div class="krec-sec"><div class="krec-sec-head"><b>'+sec.qty+'× '+esc(sec.name)+'</b>'+(sec.variant?'<span class="ticket-var">'+esc(sec.variant)+'</span>':'')+'</div>'+body+note+'</div>';
+  }).join('');
+  let primaryBtn='';
+  if(o.cls==='paid'||o.cls==='scheduled'){
+    primaryBtn='<button type="button" class="btn btn-primary" data-action="kds-start-close:'+esc(String(o.id))+'">Mulai Menyiapkan →</button>';
+  }else if(o.cls==='preparing'){
+    primaryBtn='<button type="button" class="btn btn-primary" data-action="kds-ready-close:'+esc(String(o.id))+'">Tandai Siap Disajikan ✓</button>';
+  }
+  openModal(
+    '<div class="modal-head"><span class="provider-mark" style="--pm:#a97c2c">♨</span><div><b>Resep Dapur · '+esc(String(o.id))+'</b><small>'+esc(o.guest||'Walk-in')+' · '+esc(o.resTime||o.time||'')+(o.bomApplied?' · Stok terpotong ✓':'')+'</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>'+
+    '<div class="krec-wrap">'+blocks+'</div>'+
+    '<div class="modal-actions"><button type="button" class="btn" data-action="close-modal">Tutup</button>'+primaryBtn+'</div>'
+  );
+}
 function kitchenPage(){
   promoteDueScheduled();
   const scheduled=orders.filter(o=>o.cls==='scheduled').slice().sort((a,b)=>String((a.resDate||'')+(a.resTime||'')).localeCompare(String((b.resDate||'')+(b.resTime||''))));
   const incoming=orders.filter(o=>o.cls==='paid');
   const prep=orders.filter(o=>o.cls==='preparing');
   const ready=orders.filter(o=>o.cls==='ready');
-  const itemsOf=o=>(o.detail&&o.detail.length)?o.detail.map(x=>'<li>'+x.qty+'× '+esc(x.name)+(o.cls==='preparing'?ingredHtml(x):'')+'</li>').join(''):'<li>'+esc(o.items||'')+'</li>';
-  /* Takaran bahan per menu — HANYA untuk tiket yang sedang disiapkan dapur
-     (dan bila role boleh membaca resep), supaya koki langsung tahu bahan &
-     jumlahnya. Sub-resep ikut terurai sampai bahan mentah, memakai resep
-     terkini (snapshot COGS tetap urusan laporan, bukan dapur). */
-  const ingredHtml=x=>{
+  const recipeLinesFor=(x,clsName)=>{
     if(!window.canPerm('recipes','read'))return '';
     const r=x.pid?recipeOf(x.pid):null;
-    if(!r||!(r.items||[]).length)return '<ul class="ticket-bom"><li class="ticket-norec">takaran resep belum diisi</li></ul>';
+    if(!r||!(r.items||[]).length){
+      return clsName==='ticket-bom'?'<ul class="ticket-bom"><li class="ticket-norec">takaran resep belum diisi</li></ul>':'';
+    }
+    const mult=portionsMult(r,Number(x.qty)||1);
     let usage=[];
-    try{usage=bomUsage(r,portionsMult(r,Number(x.qty)||1),x.variant||'')}catch(e){usage=[]}
+    try{usage=bomUsage(r,mult,x.variant||'')}catch(e){usage=[]}
+    /* peta satuan tampilan dari resep langsung agar dapur melihat takaran alami (mis. 150 ml, 18 g) */
+    const prefUnit={};
+    (r.items||[]).forEach(it=>{
+      if(it&&it.invId&&it.u)prefUnit[String(it.invId)]=String(it.u);
+    });
     const lines=usage.map(u=>{
       const iv=invById(u.invId);if(!iv)return '';
-      const unit=String(iv.unit||'');
-      const alt=convLabel(u.qty,unit);
-      return '<li>'+esc(fmtQty(u.qty)+' '+unit+(alt?' '+alt:'')+' · '+iv.name)+'</li>';
+      const baseU=String(iv.unit||'');
+      const pu=prefUnit[String(u.invId)]||'';
+      const factor=(pu&&unitKey(pu)!==unitKey(baseU))?unitConvert(baseU,pu):null;
+      let label='';
+      if(factor&&factor>0){
+        const dispQ=roundQ(u.qty*factor);
+        label=fmtQty(dispQ)+' '+pu+' ('+fmtQty(u.qty)+' '+baseU+') · '+iv.name;
+      }else{
+        const alt=convLabel(u.qty,baseU);
+        label=fmtQty(u.qty)+' '+baseU+(alt?' '+alt:'')+' · '+iv.name;
+      }
+      return '<li>'+esc(label)+'</li>';
     }).filter(Boolean);
-    return lines.length?'<ul class="ticket-bom">'+lines.join('')+'</ul>':'';
+    if(r.notes&&String(r.notes).trim()){
+      lines.push('<li class="ticket-rec-note">Catatan: '+esc(String(r.notes).trim())+'</li>');
+    }
+    if(!lines.length)return '';
+    if(clsName==='ticket-bom')return '<ul class="ticket-bom">'+lines.join('')+'</ul>';
+    return '<details class="ticket-rec-peek" open><summary>Resep &amp; bahan dibutuhkan ('+usage.length+')</summary><ul class="ticket-peek-list">'+lines.join('')+'</ul></details>';
   };
+  const itemsOf=o=>(o.detail&&o.detail.length)?o.detail.map(x=>
+    '<li><b>'+x.qty+'× '+esc(x.name)+'</b>'+(x.variant?' <span class="ticket-var">'+esc(x.variant)+'</span>':'')+
+    (o.cls==='preparing'?recipeLinesFor(x,'ticket-bom'):((o.cls==='paid'||o.cls==='scheduled')?recipeLinesFor(x,'peek'):''))+
+    '</li>').join(''):'<li>'+esc(o.items||'')+'</li>';
   const ageTag=o=>{
     /* pesanan terjadwal: tampilkan sisa waktu sampai jam reservasi tiba
        (bukan lama sejak dibuat) agar tahu prioritas persiapan dapur */
@@ -330,12 +432,14 @@ function kitchenPage(){
     const cls=m>=15?'hot':m>=8?'warm':'';
     return '<i class="ticket-age '+cls+'" data-at="'+(o.at||0)+'" data-id="'+esc(String(o.id))+'">⏱ '+m+' mnt</i>';
   };
-  const ticket=(o,btn)=>'<div class="ticket'+(o.cls==='scheduled'?' ticket-res':'')+'"><div class="ticket-top"><span>'+esc(String(o.id))+'</span><span>'+esc(o.resTime||o.time||'')+'</span></div>'+
-    '<small>'+(o.resDate?esc(fmtDate(o.resDate))+' · ':'')+esc(o.guest||'Walk-in')+' · '+esc(o.type||'')+'</small><ul>'+itemsOf(o)+'</ul>'+
+  const bomTag=o=>o.bomApplied?'<span class="ticket-bom-ok" title="Stok bahan baku sudah berkurang otomatis sesuai resep">Stok terpotong ✓</span>':'';
+  const recBtn=o=>(window.canPerm('recipes','read')&&(o.detail||[]).length)?'<button type="button" class="ticket-rec-btn" data-action="kds-recipe:'+esc(String(o.id))+'">Lihat Resep</button>':'';
+  const ticket=(o,btn)=>'<div class="ticket'+(o.cls==='scheduled'?' ticket-res':'')+'"><div class="ticket-top"><span>'+esc(String(o.id))+'</span><span class="ticket-top-r">'+recBtn(o)+'<span>'+esc(o.resTime||o.time||'')+'</span></span></div>'+
+    '<small>'+(o.resDate?esc(fmtDate(o.resDate))+' · ':'')+esc(o.guest||'Walk-in')+' · '+esc(o.type||'')+(o.bomApplied?' · ':'')+bomTag(o)+'</small><ul>'+itemsOf(o)+'</ul>'+
     '<span class="ticket-status">'+(btn||'<span class="status ready">Menunggu diantar</span>')+ageTag(o)+'</span></div>';
   const col=(title,list,btnFn,empty)=>'<div class="kitchen-column"><h3>'+title+' <span class="nav-count">'+list.length+'</span></h3>'+
     (list.length?list.map(o=>ticket(o,btnFn?btnFn(o):'')).join(''):'<div class="empty-state">'+empty+'</div>')+'</div>';
-  return `${heading('Kitchen display system','Pesanan reservasi muncul di kolom <b>Terjadwal</b> dan otomatis naik ke <b>Baru masuk</b> saat jam reservasi tiba. Setelah ditandai <b>Siap</b>, pesanan langsung muncul di workspace <b>Antar Ke Meja</b> untuk diambil pelayan dan diantar ke meja.',(window.canPerm('orders','delete')?'<button class="btn" data-action="clear-orders"><span class="btn-icon">🗑</span> Kosongkan</button>':'')+'<button class="btn" data-action="refresh-kitchen">↻ Segarkan</button>')}
+  return `${heading('Kitchen display system','Pesanan reservasi muncul di kolom <b>Terjadwal</b> dan otomatis naik ke <b>Baru masuk</b> saat jam reservasi tiba. Takaran resep &amp; bahan baku tampil otomatis saat pesanan disiapkan, dan stok bahan berkurang sesuai pesanan.',(window.canPerm('orders','delete')?'<button class="btn" data-action="clear-orders"><span class="btn-icon">🗑</span> Kosongkan</button>':'')+'<button class="btn" data-action="refresh-kitchen">↻ Segarkan</button>')}
   <div class="kitchen-board">
     ${col('Terjadwal (reservasi)',scheduled,o=>'<button class="btn btn-primary" data-action="start-prep:'+esc(String(o.id))+'">Mulai menyiapkan →</button>','Tidak ada pesanan terjadwal.')}
     ${col('Baru masuk',incoming,o=>'<button class="btn btn-primary" data-action="start-prep:'+esc(String(o.id))+'">Mulai menyiapkan →</button>','Belum ada pesanan baru.')}
@@ -349,6 +453,7 @@ function advanceOrder(id,cls,status){
   if(o.cls==='cancelled'){toast('Pesanan sudah dibatalkan.');return}
   const backup={cls:o.cls,status:o.status};
   o.cls=cls;o.status=status;
+  if(cls==='preparing'&&!o.bomApplied)applyBom(o);
   store.orders=orders;
   if(!saveStore()){o.cls=backup.cls;o.status=backup.status;toast('Gagal menyimpan perubahan.');return}
   render(currentPage);
@@ -675,20 +780,164 @@ function confirmVariant(id){
   addToCart(id,variant,qty,price);
 }
 
-/* ---------- Kelola menu: varian, stok, foto produk ---------- */
+/* ---------- Kelola menu: varian, stok, foto produk + komposisi bahan baku (BOM) ---------- */
 let pendingMenuImage='';
+let menuBomDraft=[];
+function autoSkuFor(name){
+  const words=String(name||'PRD').trim().toUpperCase().replace(/[^A-Z0-9\s]/g,'').split(/\s+/).filter(Boolean);
+  const code=(words.length>=3?words.slice(0,3).map(w=>w[0]).join(''):(words.join('').slice(0,3)||'PRD'));
+  const num=String((products.length+1)).padStart(3,'0');
+  return code+'-'+num;
+}
+function menuBomRowHtml(it,i){
+  const curInv=it.invId?invById(it.invId):null;
+  const invOpts=store.inventory.map(x=>
+    '<option value="'+esc(String(x.id))+'"'+(String(it.invId)===String(x.id)?' selected':'')+'>'+esc(x.name)+' ('+esc(x.unit)+')</option>'
+  ).join('');
+  const units=curInv?compatibleUnits(curInv.unit):[{v:'g',l:'Gram'},{v:'ml',l:'ml'},{v:'pcs',l:'Pcs'}];
+  const activeU=it.u||(curInv?defaultRecipeUnit(curInv.unit):'g');
+  const unitOpts=units.map(u=>'<option value="'+esc(u.v)+'"'+(unitKey(u.v)===unitKey(activeU)?' selected':'')+'>'+esc(u.l)+'</option>').join('');
+  const m=recipeItemMetrics(Object.assign({},it,{u:activeU}));
+  return '<div class="mbom-row" data-mbom-row="'+i+'">'+
+    '<select class="input input-sm" data-mbom-inv="'+i+'" aria-label="Pilih bahan baku"><option value="">— Pilih bahan baku —</option>'+invOpts+'</select>'+
+    '<input class="input input-sm num-in" data-mbom-qty="'+i+'" inputmode="decimal" placeholder="0" value="'+(m.dispQty?fmtQty(m.dispQty):'')+'" aria-label="Takaran">'+
+    '<select class="input input-sm" data-mbom-unit="'+i+'" aria-label="Satuan takaran">'+unitOpts+'</select>'+
+    '<div class="mbom-waste-wrap"><input class="input input-sm num-in" data-mbom-waste="'+i+'" inputmode="decimal" placeholder="0" value="'+(m.waste||0)+'" aria-label="Susut persen"><span>%</span></div>'+
+    '<span class="mbom-sub" data-mbom-sub="'+i+'">'+money(Math.round(m.subtotal))+'</span>'+
+    '<button type="button" class="icon-x" data-action="menu-bom-remove:'+i+'" aria-label="Hapus bahan">×</button>'+
+  '</div>';
+}
+function menuBomSummaryHtml(priceOverride){
+  const valid=menuBomDraft.filter(it=>it&&it.invId&&Number(it.qty)>0);
+  const bd=bomBreakdown({items:valid,yield:1});
+  const price=priceOverride!=null?priceOverride:(parseInt(fieldVal('mfPrice'),10)||0);
+  const hpp=Math.round(bd.hppPer);
+  const gp=price-hpp;
+  const margin=price>0?(gp/price*100):0;
+  const mCls=margin>=50?'good':(margin>=30?'warn':'bad');
+  return '<div class="mbom-summary" id="menuBomSummary">'+
+    '<div><span>HPP Bahan / Porsi</span><b>'+money(hpp)+'</b></div>'+
+    '<div><span>Estimasi Laba Kotor</span><b class="'+(gp>=0?'pos':'neg')+'">'+(price?money(gp):'—')+'</b></div>'+
+    '<div><span>Margin Laba</span>'+(price&&valid.length?'<span class="bom-margin-pill '+mCls+'">'+margin.toFixed(1).replace('.',',')+'%</span>':'<b>—</b>')+'</div>'+
+  '</div>';
+}
+function menuBomSectionHtml(p){
+  if(!window.canPerm('recipes','read'))return '';
+  const canEditBom=window.canPerm('recipes','update');
+  const hasInv=store.inventory.length>0;
+  const rows=menuBomDraft.length
+    ? menuBomDraft.map((it,i)=>menuBomRowHtml(it,i)).join('')
+    : '<div class="mbom-empty">'+(hasInv?'Belum ada takaran bahan baku. Klik <b>+ Tambah Bahan</b> untuk menentukan komposisi (mis. 18 gr kopi, 150 ml susu, 1 ml sirup).':'Belum ada bahan di Persediaan. Tambahkan bahan baku terlebih dahulu di halaman <b>Persediaan</b>.')+'</div>';
+  return '<div class="mbom-box">'+
+    '<div class="mbom-head">'+
+      '<div><b>Komposisi Bahan Baku &amp; Takaran</b><small>Otomatis tampil di Dapur, memotong stok saat dipesan &amp; menghitung margin laba</small></div>'+
+      (p&&canEditBom?'<button type="button" class="link-btn" data-action="menu-open-studio:'+esc(String(p.id))+'">Buka Studio Resep →</button>':'')+
+    '</div>'+
+    (menuBomDraft.length?'<div class="mbom-cols"><span>Nama Bahan</span><span>Takaran</span><span>Satuan</span><span>Susut</span><span style="text-align:right">Subtotal</span><span></span></div>':'')+
+    '<div class="mbom-list" id="menuBomList">'+rows+'</div>'+
+    (canEditBom&&hasInv?'<div class="mbom-foot"><button type="button" class="btn btn-sm" data-action="menu-bom-add">＋ Tambah Bahan Baku</button></div>':'')+
+    menuBomSummaryHtml(p?Number(p.price)||0:0)+
+  '</div>';
+}
+function refreshMenuBomLive(){
+  if(!modalEl)return;
+  menuBomDraft.forEach((it,i)=>{
+    const subEl=modalEl.querySelector('[data-mbom-sub="'+i+'"]');
+    if(subEl){
+      const m=recipeItemMetrics(it);
+      subEl.textContent=money(Math.round(m.subtotal));
+    }
+  });
+  const box=modalEl.querySelector('#menuBomSummary');
+  if(box){
+    const tmp=document.createElement('div');
+    tmp.innerHTML=menuBomSummaryHtml(parseInt(fieldVal('mfPrice'),10)||0);
+    if(tmp.firstChild)box.replaceWith(tmp.firstChild);
+  }
+}
+function menuBomSyncRow(i){
+  const it=menuBomDraft[i];
+  if(!it||!modalEl)return;
+  const invSel=modalEl.querySelector('[data-mbom-inv="'+i+'"]');
+  const qtyEl=modalEl.querySelector('[data-mbom-qty="'+i+'"]');
+  const unitSel=modalEl.querySelector('[data-mbom-unit="'+i+'"]');
+  const wasteEl=modalEl.querySelector('[data-mbom-waste="'+i+'"]');
+  if(invSel)it.invId=String(invSel.value||'');
+  const x=it.invId?invById(it.invId):null;
+  const chosenU=(unitSel&&unitSel.value)|| (x?defaultRecipeUnit(x.unit):'g');
+  it.u=chosenU;
+  const rawDisp=qtyEl?parseAmount(qtyEl.value):0;
+  if(x&&isFinite(rawDisp)&&rawDisp>0){
+    const f=unitConvert(chosenU,x.unit);
+    it.qty=roundQ(rawDisp*(f||1));
+  }else{
+    it.qty=0;
+  }
+  const w=wasteEl?parseAmount(wasteEl.value):0;
+  it.waste=(isFinite(w)&&w>=0&&w<=99)?w:0;
+  refreshMenuBomLive();
+}
+function menuBomInvChanged(i){
+  const it=menuBomDraft[i];
+  if(!it||!modalEl)return;
+  const invSel=modalEl.querySelector('[data-mbom-inv="'+i+'"]');
+  it.invId=String(invSel?invSel.value:'');
+  const x=it.invId?invById(it.invId):null;
+  it.u=x?defaultRecipeUnit(x.unit):'g';
+  const unitSel=modalEl.querySelector('[data-mbom-unit="'+i+'"]');
+  if(unitSel&&x){
+    unitSel.innerHTML=compatibleUnits(x.unit).map(u=>'<option value="'+esc(u.v)+'"'+(unitKey(u.v)===unitKey(it.u)?' selected':'')+'>'+esc(u.l)+'</option>').join('');
+  }
+  menuBomSyncRow(i);
+}
+function menuBomAdd(){
+  if(!store.inventory.length){toast('Tambahkan bahan baku di Persediaan terlebih dahulu.');return}
+  const used=menuBomDraft.map(it=>String(it.invId||''));
+  const next=store.inventory.find(x=>used.indexOf(String(x.id))<0)||store.inventory[0];
+  const u=defaultRecipeUnit(next.unit);
+  const f=unitConvert(u,next.unit)||1;
+  const defDisp=(unitKey(u)==='g'||unitKey(u)==='ml')?10:1;
+  menuBomDraft.push({invId:String(next.id),u:u,qty:roundQ(defDisp*f),waste:0});
+  const list=modalEl&&modalEl.querySelector('#menuBomList');
+  if(list){
+    const box=list.closest('.mbom-box');
+    const p=modalCtx&&modalCtx!=='new'?productById(modalCtx):null;
+    if(box){
+      const tmp=document.createElement('div');
+      tmp.innerHTML=menuBomSectionHtml(p);
+      if(tmp.firstChild)box.replaceWith(tmp.firstChild);
+    }
+    refreshMenuBomLive();
+    const lastQty=modalEl.querySelector('[data-mbom-qty="'+(menuBomDraft.length-1)+'"]');
+    if(lastQty){lastQty.focus();lastQty.select()}
+  }
+}
+function menuBomRemove(i){
+  menuBomDraft.splice(Number(i)||0,1);
+  const box=modalEl&&modalEl.querySelector('.mbom-box');
+  const p=modalCtx&&modalCtx!=='new'?productById(modalCtx):null;
+  if(box){
+    const tmp=document.createElement('div');
+    tmp.innerHTML=menuBomSectionHtml(p);
+    if(tmp.firstChild)box.replaceWith(tmp.firstChild);
+  }
+  refreshMenuBomLive();
+}
 function menuFormBody(p){
   const variants=(p&&p.variants||[]).map(v=>variantName(v)+(typeof v==='object'&&Number(v.price)>0?':'+v.price:'')).join(', ');
   const preview=p&&p.image?p.image:'';
   const catOpts=CATEGORIES.concat(products.map(x=>x.cat).filter(c=>c&&CATEGORIES.indexOf(c)<0)).filter((v,i,a)=>a.indexOf(v)===i);
   const typeOpts=['Kopi','Non-kopi','Teh','Jus','Nasi','Ayam','Ikan','Mie','Roti','Kue','Snack'].concat(products.map(x=>x.type).filter(Boolean)).filter((v,i,a)=>a.indexOf(v)===i);
-  return '<div class="modal-head"><span class="provider-mark" style="--pm:#a97c2c">'+(p?esc(productInitials(p)):'＋')+'</span><div><b>'+(p?'Ubah menu':'Tambah menu baru')+'</b><small>Kategori, jenis, varian, stok, dan foto produk</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>'+
+  const r=p?recipeOf(p.id):null;
+  const sku=(p&&p.sku)||(r&&r.sku)||'';
+  return '<div class="modal-head"><span class="provider-mark" style="--pm:#a97c2c">'+(p?esc(productInitials(p)):'＋')+'</span><div><b>'+(p?'Ubah menu &amp; resep':'Tambah menu baru')+'</b><small>Detail produk, foto, takaran bahan baku &amp; estimasi margin</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>'+
     '<div class="mf-grid">'+
       '<div class="mf-fields">'+
         '<div class="field-row"><label class="field"><span>Kategori</span><input class="input" id="mfCat" list="mfCatList" maxlength="20" placeholder="Minuman" value="'+esc(p?p.cat:'')+'"></label>'+
         '<label class="field"><span>Jenis</span><input class="input" id="mfType" list="mfTypeList" maxlength="20" placeholder="Kopi" value="'+esc(p?(p.type||''):'')+'"></label></div>'+
-        '<label class="field"><span>Nama produk</span><input class="input" id="mfName" maxlength="44" placeholder="Contoh: Kopi Susu Gula Aren" value="'+esc(p?p.name:'')+'"></label>'+
-        '<div class="field-row"><label class="field"><span>Harga (Rp)</span><input class="input" type="number" id="mfPrice" min="0" step="500" value="'+(p?p.price:'')+'" placeholder="32000"></label>'+
+        '<div class="field-row"><label class="field"><span>Nama produk</span><input class="input" id="mfName" maxlength="44" placeholder="Contoh: Nasi Goreng Spesial" value="'+esc(p?p.name:'')+'"></label>'+
+        '<label class="field"><span>SKU (opsional)</span><input class="input" id="mfSku" maxlength="24" placeholder="Contoh: KSA-001" value="'+esc(sku)+'"></label></div>'+
+        '<div class="field-row"><label class="field"><span>Harga jual (Rp)</span><input class="input" type="number" id="mfPrice" min="0" step="500" value="'+(p?p.price:'')+'" placeholder="25000"></label>'+
         '<label class="field"><span>Jumlah stok</span><input class="input" type="number" id="mfStock" min="0" value="'+(p?(p.stock||0):'')+'" placeholder="20"></label></div>'+
         '<label class="field"><span>Varian &amp; harga (pisahkan koma, format Nama:harga)</span><input class="input" id="mfVariants" maxlength="70" placeholder="Regular, Large:38000" value="'+esc(variants)+'"></label>'+
         '<label class="field"><span>Status penjualan</span><select class="input" id="mfStatus"><option value="on"'+(!p||p.available?' selected':'')+'>Tersedia</option><option value="off"'+(p&&!p.available?' selected':'')+'>Habis / nonaktif</option></select></label>'+
@@ -704,12 +953,20 @@ function menuFormBody(p){
         '<small>Foto dipotong jadi persegi 360px agar seragam dan ringan.</small>'+
       '</div>'+
     '</div>'+
+    menuBomSectionHtml(p||null)+
     '<div class="modal-actions">'+(p?'<button class="btn btn-danger" data-action="delete-menu:'+p.id+'">Hapus menu</button>':'')+'<button class="btn" data-action="close-modal">Batal</button><button class="btn btn-primary" data-action="save-menu:'+(p?p.id:'new')+'">Simpan menu</button></div>';
 }
 function openMenuForm(id){
   const p=id&&id!=='new'?productById(id):null;
+  modalCtx=p?String(p.id):'new';
   pendingMenuImage=p?(p.image||''):'';
-  openModal(menuFormBody(p||null));
+  const r=p?recipeOf(p.id):null;
+  menuBomDraft=(r&&r.items)?r.items.filter(it=>it&&it.invId).map(it=>({
+    invId:String(it.invId),qty:Number(it.qty)||0,
+    u:it.u?String(it.u):((invById(it.invId)||{}).unit||''),
+    waste:Number(it.waste)||0,kind:it.kind||'',v:it.v||''
+  })):[];
+  openModal(menuFormBody(p||null),{wide:true});
   const n=document.getElementById('mfName');if(n)n.focus();
 }
 function handleMenuImage(file){
@@ -729,11 +986,22 @@ function handleMenuImage(file){
 }
 function saveMenu(id){
   const name=fieldVal('mfName');
+  const sku=fieldVal('mfSku').slice(0,24);
   const price=parseInt(fieldVal('mfPrice'),10);
   const stock=parseInt(fieldVal('mfStock'),10);
   if(!name){toast('Nama produk wajib diisi.');return}
   if(isNaN(price)||price<0){toast('Harga tidak valid.');return}
   if(isNaN(stock)||stock<0){toast('Jumlah stok tidak valid.');return}
+  /* sinkronkan baris takaran bahan baku dari modal menu */
+  menuBomDraft.forEach((_,idx)=>menuBomSyncRow(idx));
+  const bomItems=menuBomDraft.filter(it=>it&&it.invId&&Number(it.qty)>0).map(it=>{
+    const o={invId:String(it.invId),qty:roundQ(it.qty)};
+    if(it.u)o.u=String(it.u).slice(0,10);
+    if(Number(it.waste)>0)o.waste=Number(it.waste);
+    if(it.kind)o.kind=String(it.kind);
+    if(it.v)o.v=String(it.v);
+    return o;
+  });
   const variants=fieldVal('mfVariants').split(',').map(s=>s.trim()).filter(Boolean).map(s=>{
     const bits=s.split(':');
     const nm=(bits[0]||'').trim().slice(0,18);
@@ -745,20 +1013,37 @@ function saveMenu(id){
   const rawCat=(fieldVal('mfCat')||'').trim();
   const catExact=CATEGORIES.find(c=>c.toLowerCase()===rawCat.toLowerCase());
   const data={
-    name:name,price:price,stock:stock,variants:variants,
+    name:name,sku:sku,price:price,stock:stock,variants:variants,
     cat:catExact||rawCat||'Lainnya',
     type:(fieldVal('mfType')||'').trim().slice(0,20),
     available:fieldVal('mfStatus')!=='off',
     image:pendingMenuImage
   };
   const isNew=(id==='new'||!id);
-  let backup=null;
-  if(isNew){products.push(Object.assign({id:'m'+Date.now(),sold:0},data))}
-  else{const p=productById(id);if(!p){closeModal();toast('Produk tidak ditemukan.');return}backup=Object.assign({},p);Object.assign(p,data)}
+  let backup=null,targetId=String(id||'');
+  if(isNew){targetId='m'+Date.now();products.push(Object.assign({id:targetId,sold:0},data))}
+  else{const p=productById(id);if(!p){closeModal();toast('Produk tidak ditemukan.');return}backup=Object.assign({},p);Object.assign(p,data);targetId=String(p.id)}
   store.products=products;
+  /* simpan/perbarui resep bahan baku bila diisi langsung dari form menu */
+  let bomSaved=false;
+  if(window.canPerm('recipes','update')&&bomItems.length){
+    const ri=store.recipes.findIndex(r=>String(r.productId)===targetId);
+    const existing=ri>=0?store.recipes[ri]:null;
+    const subItems=existing?(existing.items||[]).filter(x=>x&&x.sub):[];
+    const mergedItems=bomItems.concat(subItems);
+    const rec=Object.assign({},existing||{id:rid('rc'),productId:targetId,version:'v1.0',active:true},{items:mergedItems});
+    if(sku)rec.sku=sku;
+    if(ri>=0)store.recipes[ri]=rec;else store.recipes.push(rec);
+    if(!Array.isArray(store.recipeLog))store.recipeLog=[];
+    store.recipeLog.push({id:rid('rl'),productId:targetId,t:Date.now(),items:mergedItems.slice(),
+      yield:recipeYield(rec),by:actorName(),note:existing?'Memperbarui takaran dari Menu':'Membuat resep dari Menu'});
+    if(store.recipeLog.length>500)store.recipeLog=store.recipeLog.slice(-500);
+    bomSaved=true;
+  }
   if(!saveStore()){toast('Gagal menyimpan — penyimpanan browser penuh.');if(isNew)products.pop();else Object.assign(productById(id),backup);return}
+  menuBomDraft=[];
   closeModal();render('menu');
-  toast(isNew?('Menu '+name+' ditambahkan.'):('Menu '+name+' diperbarui.'));
+  toast((isNew?('Menu '+name+' ditambahkan'):('Menu '+name+' diperbarui'))+(bomSaved?' · resep '+bomItems.length+' bahan tersimpan.':''));
 }
 function deleteMenu(id){
   const i=products.findIndex(p=>p.id===id);
@@ -892,12 +1177,25 @@ function productCard(p){
   }
   else{control='<button class="btn btn-add" data-action="cart-add:'+p.id+'">＋ Tambah</button>'}
   const badge=out?'<span class="status pending">Habis</span>':'<span class="avail yes">Tersedia</span><span class="stock-badge">Stok '+(p.stock||0)+'</span>';
+  const rec=window.canPerm('recipes','read')?recipeOf(p.id):null;
+  let bomChip='';
+  if(rec&&(rec.items||[]).length){
+    const bd=bomBreakdown(rec);
+    const pr=Number(p.price)||0;
+    const mg=pr>0?((pr-bd.hppPer)/pr*100):0;
+    const mc=mg>=50?'good':(mg>=30?'warn':'bad');
+    bomChip='<div class="product-bom-bar"><span class="pbm-hpp">HPP '+money(Math.round(bd.hppPer))+'</span>'+(pr?'<span class="bom-margin-pill sm '+mc+'">Margin '+mg.toFixed(0)+'%</span>':'')+
+      (window.canPerm('recipes','update')?'<button class="pbm-link" data-action="menu-open-studio:'+esc(String(p.id))+'">Resep ('+rec.items.length+') →</button>':'')+'</div>';
+  }else if(window.canPerm('recipes','update')){
+    bomChip='<div class="product-bom-bar empty"><button class="pbm-link" data-action="menu-open-studio:'+esc(String(p.id))+'">＋ Atur resep &amp; takaran</button></div>';
+  }
   const hay=esc(searchHay(p));
   return '<div class="product-card'+(out?' sold-out':'')+'" data-search="'+hay+'">'+
     '<div class="product-row"><div class="food-icon">'+productThumb(p)+'</div>'+
     '<div class="product-info"><b>'+esc(p.name)+'</b><small>'+esc(productNote(p))+'</small>'+
     (variants.length?'<div class="variant-chips">'+variants.map(v=>{const nm=variantName(v),d=variantDelta(p,v);return '<span class="vchip">'+esc(nm)+(d?'<b class="'+(d>0?'up':'down')+'">'+(d>0?'+':'−')+money(Math.abs(d))+'</b>':'')+'</span>'}).join('')+'</div>':'')+'</div>'+
     '<div class="product-side"><div class="product-price">'+money(p.price)+'</div>'+(window.canPerm('menu','update')?'<button class="chip-edit" data-action="edit-menu:'+p.id+'" title="Ubah menu" aria-label="Ubah '+esc(p.name)+'">✎</button>':'')+'</div></div>'+
+    bomChip+
     '<div class="product-actions"><span class="product-meta">'+badge+'</span>'+control+'</div>'+
   '</div>';
 }
@@ -949,6 +1247,7 @@ function payNow(){
     store.orders=orders;
     if(!saveStore()){orders.shift();return}
     applyBom(order);
+    if(window.RasaInsights){window.RasaInsights.updateBell();setTimeout(()=>window.RasaInsights.syncNotifications(),150)}
     cart={};
     store.cart=cart;
     if(modalEl){
@@ -1087,8 +1386,8 @@ function pushStockLog(invId,qty,kind,ref,cost,extra){
   const e={t:Date.now(),day:dayKey(),invId:String(invId),qty:q,kind:String(kind||'').slice(0,12),
     ref:String(ref||'').slice(0,40),cost:Number(cost)||0};
   if(x){
-    e.after=Math.max(0,Math.round(((Number(x.stock)||0))*1000)/1000);
-    e.before=Math.max(0,Math.round((e.after-q)*1000)/1000);
+    e.after=Math.max(0,Math.round(((Number(x.stock)||0))*1e6)/1e6);
+    e.before=Math.max(0,Math.round((e.after-q)*1e6)/1e6);
   }
   if(extra&&typeof extra==='object')Object.assign(e,extra);
   /* pelaku wajib tercatat di SEMUA baris log (audit), dan catatan dibatasi
@@ -1098,7 +1397,13 @@ function pushStockLog(invId,qty,kind,ref,cost,extra){
   store.stockLog.push(e);
   if(store.stockLog.length>500)store.stockLog=store.stockLog.slice(-500);
 }
-const fmtQty=v=>{const n=Number(v)||0;return (Math.round(n*1000)/1000).toLocaleString('id-ID')};
+const fmtQty=v=>{
+  const n=Number(v)||0;
+  const r=Math.round(n*1e6)/1e6;
+  const abs=Math.abs(r);
+  const maxFrac=abs>0&&abs<0.01?6:abs>0&&abs<1?4:3;
+  return r.toLocaleString('id-ID',{maximumFractionDigits:maxFrac});
+};
 
 /* ---------- Pembantu modul operasional (Persediaan · Resep · Pengadaan) ---------- */
 const suppliers=()=>Array.isArray(store.suppliers)?store.suppliers:[];
@@ -1115,7 +1420,7 @@ function actorName(){
 }
 /* ---------- Konversi satuan campuran (g/kg · ml/l · pcs) ----------
    Menampilkan setara satuan besar-kecil agar stok tidak salah baca. */
-const UNIT_PAIR={kg:['g',1000],g:['kg',0.001],l:['ml',1000],liter:['ml',1000],lt:['ml',1000],ml:['l',0.001]};
+const UNIT_PAIR={kg:['g',1000],g:['kg',0.001],gr:['kg',0.001],gram:['kg',0.001],l:['ml',1000],liter:['ml',1000],lt:['ml',1000],ml:['l',0.001]};
 function convLabel(qty,unit){
   const n=Number(qty)||0;
   const pair=UNIT_PAIR[String(unit||'').trim().toLowerCase()];
@@ -1128,14 +1433,25 @@ function convLabel(qty,unit){
    takaran resep, qty PR/PO, harga pemasok) harus ikut dikonversi — kalau tidak,
    "10 kg" diam-diam menjadi "10 g" dan seluruh nilai persediaan salah. */
 const UNIT_DIM={ /* satuan → [dimensi, faktor ke satuan dasar] */
-  mg:['mass',0.001],g:['mass',1],gram:['mass',1],grams:['mass',1],
+  mg:['mass',0.001],g:['mass',1],gr:['mass',1],gram:['mass',1],grams:['mass',1],
   kg:['mass',1000],kilo:['mass',1000],kilogram:['mass',1000],kilograms:['mass',1000],
   ml:['vol',1],cc:['vol',1],
   l:['vol',1000],liter:['vol',1000],litre:['vol',1000],liters:['vol',1000],lt:['vol',1000],
-  pcs:['count',1],pc:['count',1],buah:['count',1],butir:['count',1],biji:['count',1],unit:['count',1]
+  pcs:['count',1],pc:['count',1],buah:['count',1],butir:['count',1],biji:['count',1],unit:['count',1],lembar:['count',1]
 };
 const unitKey=u=>String(u||'').trim().toLowerCase();
-const unitInfo=u=>UNIT_DIM[unitKey(u)]||null;
+function unitInfo(u){
+  const k=unitKey(u);
+  if(UNIT_DIM[k])return UNIT_DIM[k];
+  /* dukung input umum seperti "1kg", "500g", "1liter", "250ml" */
+  const m=/^(\d+(?:[.,]\d+)?)\s*([a-z]+)$/.exec(k);
+  if(m){
+    const mult=parseFloat(m[1].replace(',','.'));
+    const base=UNIT_DIM[m[2]];
+    if(base&&isFinite(mult)&&mult>0)return [base[0],base[1]*mult];
+  }
+  return null;
+}
 /* pengali dari satuan lama ke satuan baru — null bila tidak sebanding */
 function unitConvert(from,to){
   const a=unitInfo(from),b=unitInfo(to);
@@ -1143,6 +1459,44 @@ function unitConvert(from,to){
   return a[1]/b[1];
 }
 const roundQ=v=>Math.round(Number(v)*1e6)/1e6;
+/* Pilihan satuan kompatibel untuk input takaran resep (mis. kg → Gram / kg / mg, liter → ml / Liter) */
+function compatibleUnits(baseUnit){
+  const info=unitInfo(baseUnit);
+  const raw=String(baseUnit||'pcs').trim()||'pcs';
+  if(!info)return [{v:raw,l:raw}];
+  if(info[0]==='mass')return [{v:'g',l:'Gram'},{v:'kg',l:'kg'},{v:'mg',l:'mg'}];
+  if(info[0]==='vol')return [{v:'ml',l:'ml'},{v:'liter',l:'Liter'}];
+  if(info[0]==='count'){
+    const opts=[{v:'pcs',l:'Pcs'},{v:'buah',l:'Buah'},{v:'butir',l:'Butir'}];
+    if(!opts.some(o=>unitKey(o.v)===unitKey(raw)))opts.unshift({v:raw,l:raw});
+    return opts;
+  }
+  return [{v:raw,l:raw}];
+}
+function defaultRecipeUnit(baseUnit){
+  const k=unitKey(baseUnit);
+  if(k==='kg'||k==='kilo'||k==='kilogram'||k==='kilograms')return 'g';
+  if(k==='l'||k==='liter'||k==='litre'||k==='liters'||k==='lt')return 'ml';
+  return String(baseUnit||'pcs').trim()||'pcs';
+}
+function unitShort(u){
+  const k=unitKey(u);
+  if(k==='g'||k==='gr'||k==='gram'||k==='grams')return 'gr';
+  if(k==='kg'||k==='kilo'||k==='kilogram'||k==='kilograms')return 'kg';
+  if(k==='mg')return 'mg';
+  if(k==='ml'||k==='cc')return 'ml';
+  if(k==='l'||k==='liter'||k==='litre'||k==='liters'||k==='lt')return 'L';
+  if(k==='pcs'||k==='pc')return 'pcs';
+  return String(u||'').trim()||'unit';
+}
+function unitDisplayName(u){
+  const k=unitKey(u);
+  if(k==='g'||k==='gr'||k==='gram'||k==='grams')return 'Gram';
+  if(k==='ml'||k==='cc')return 'ml';
+  if(k==='l'||k==='liter'||k==='litre'||k==='liters'||k==='lt')return 'Liter';
+  if(k==='pcs'||k==='pc')return 'Pcs';
+  return String(u||'').trim()||'unit';
+}
 /* Di mana bahan ini dipakai? (resep, permintaan beli, PO, harga pemasok) */
 function invRefs(id){
   const sid=String(id);
@@ -1309,36 +1663,39 @@ function inventoryPage(){
   ${invHistoryPanel()}`;
 }
 
-function invFormHtml(id){
+function invFormHtml(id,preset){
   const isNew=id==='new';
-  const x=isNew?{name:'',cat:'Bahan utama',unit:'kg',stock:'',min:'',cost:''}:(invById(id)||{});
-  return `<div class="modal-head"><span class="provider-mark" style="--pm:#a97c2c">▧</span><div><b>${isNew?'Tambah bahan baku':'Ubah bahan baku'}</b><small>Data persediaan · tersinkron ke server</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>
-  <label class="field"><span>Nama bahan</span><input class="input" id="invName" maxlength="60" placeholder="Contoh: Biji kopi Arabika" value="${esc(x.name||'')}"></label>
+  const pre=preset||{};
+  const isPack=isNew&&String(pre.cat||'').toLowerCase()==='kemasan';
+  const x=isNew?{name:'',cat:pre.cat||'Bahan utama',unit:pre.unit||'kg',stock:'',min:'',cost:''}:(invById(id)||{});
+  return `<div class="modal-head"><span class="provider-mark" style="--pm:#a97c2c">▧</span><div><b>${isNew?(isPack?'Tambah kemasan baru':'Tambah bahan baku'):'Ubah bahan baku'}</b><small>Data persediaan · tersinkron ke server</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>
+  <label class="field"><span>${isPack?'Nama kemasan':'Nama bahan'}</span><input class="input" id="invName" maxlength="60" placeholder="${isPack?'Contoh: Gelas Cup 12oz + Tutup + Sedotan':'Contoh: Biji kopi Arabika'}" value="${esc(x.name||'')}"></label>
   <div class="field-row">
     <label class="field"><span>Kategori</span><select class="input" id="invCat">${INV_CATEGORIES.map(c=>`<option${c===(x.cat||'Bahan utama')?' selected':''}>${c}</option>`).join('')}</select></label>
-    <label class="field"><span>Satuan</span><input class="input" id="invUnit" maxlength="10" placeholder="kg / liter / pcs" value="${esc(x.unit||'')}"></label>
+    <label class="field"><span>Satuan</span><input class="input" id="invUnit" list="invUnitList" maxlength="10" placeholder="kg / g / liter / ml / pcs" value="${esc(x.unit||'')}"><datalist id="invUnitList"><option value="kg"><option value="g"><option value="liter"><option value="ml"><option value="pcs"></datalist></label>
   </div>
   <div class="field-row">
-    <label class="field"><span>Stok tersedia</span><input class="input" id="invStock" inputmode="decimal" placeholder="0" value="${esc(x.stock===''?'':x.stock)}"></label>
-    <label class="field"><span>Stok minimum</span><input class="input" id="invMin" inputmode="decimal" placeholder="0" value="${esc(x.min===''?'':x.min)}"></label>
-    <label class="field"><span>Harga per satuan</span><input class="input" id="invCost" inputmode="numeric" placeholder="160000" value="${esc(x.cost===''?'':x.cost)}"></label>
+    <label class="field"><span>Stok tersedia</span><input class="input" id="invStock" inputmode="decimal" placeholder="${isPack?'100':'10'}" value="${esc(x.stock===''?'':x.stock)}"></label>
+    <label class="field"><span>Stok minimum</span><input class="input" id="invMin" inputmode="decimal" placeholder="${isPack?'20':'2'}" value="${esc(x.min===''?'':x.min)}"></label>
+    <label class="field"><span>Harga per satuan (Rp)</span><input class="input" id="invCost" inputmode="numeric" placeholder="${isPack?'850':'160000'}" value="${esc(x.cost===''?'':x.cost)}"></label>
   </div>
   <div class="field-row">
     <label class="field"><span>Tanggal kedaluwarsa (opsional)</span><input class="input" type="date" id="invExpiry" value="${esc(x.expiry||'')}"></label>
     <label class="field"><span>Nomor batch (opsional)</span><input class="input" id="invBatch" maxlength="24" placeholder="Contoh: L-2026-0912" value="${esc(x.batch||'')}"></label>
   </div>
-  <div class="hint">Satuan bebas (kg, g, liter, ml, pcs) — setara satuan besar/kecil ditampilkan otomatis di tabel. Mengubah satuan ikut mengonversi stok, minimum, harga beli, takaran resep, dan qty pengadaan supaya jumlah fisiknya tetap sama. Harga beli dipakai langsung menghitung HPP resep.</div>
+  <div class="hint">${isPack?'Kemasan yang dibuat akan langsung masuk ke <b>Persediaan</b> (kategori Kemasan) dan bisa dipakai untuk menghitung <b>Biaya Kemasan &amp; Overhead</b> di Resep &amp; BOM.':'Gunakan satuan standar (<b>kg</b>, <b>g</b>, <b>liter</b>, <b>ml</b>, <b>pcs</b>) — di Studio Resep Anda bebas memasukkan takaran dalam <b>Gram</b> atau <b>ml</b> secara otomatis.'}</div>
   <div class="modal-actions"><button class="btn" data-action="close-modal">Batal</button>
-  <button class="btn btn-primary" data-action="save-inv:${esc(id)}">${isNew?'Simpan bahan':'Simpan perubahan'}</button></div>`;
+  <button class="btn btn-primary" data-action="save-inv:${esc(id)}">${isNew?(isPack?'Simpan kemasan':'Simpan bahan'):'Simpan perubahan'}</button></div>`;
 }
-let invFormId=null,invShownUnit=null;
-function openInvForm(id){
+let invFormId=null,invShownUnit=null,invAutoAddKind='';
+function openInvForm(id,preset){
   const perm=id==='new'?'create':'update';
   if(!window.canPerm('inventory',perm)){toast('Role Anda tidak punya izin '+(perm==='create'?'menambah':'mengubah')+' persediaan.');return}
   if(id!=='new'&&!invById(id)){toast('Bahan tidak ditemukan.');return}
-  openModal(invFormHtml(id));
+  invAutoAddKind=(id==='new'&&preset&&preset.autoAddKind)?String(preset.autoAddKind):'';
+  openModal(invFormHtml(id,preset));
   invFormId=id;
-  const cur=id==='new'?{unit:'kg'}:(invById(id)||{unit:'kg'});
+  const cur=id==='new'?{unit:(preset&&preset.unit)||'kg'}:(invById(id)||{unit:'kg'});
   invShownUnit=String(cur.unit||'kg');   /* satuan yang berlaku untuk angka di form */
   const n=document.getElementById('invName');if(n)n.focus();
 }
@@ -1422,7 +1779,15 @@ function saveInv(id){
       if(stock>0)store.stockLog.pop();
       return;
     }
-    toast('Bahan "'+name+'" ditambahkan.');
+    const newInv=store.inventory[store.inventory.length-1];
+    if(invAutoAddKind&&currentPage==='recipes'&&recipeDraft){
+      const u=defaultRecipeUnit(newInv.unit);
+      const f=unitConvert(u,newInv.unit)||1;
+      const qtyDisp=(invAutoAddKind==='pack'||unitKey(u)==='pcs')?1:((unitKey(u)==='g'||unitKey(u)==='ml')?10:1);
+      recipeDraft.items.push({invId:String(newInv.id),qty:roundQ(qtyDisp*f),u:u,waste:0,kind:invAutoAddKind});
+    }
+    invAutoAddKind='';
+    toast((cat==='Kemasan'?'Kemasan':'Bahan')+' "'+name+'" ditambahkan.');
   }else{
     const x=invById(id);
     if(!x){toast('Bahan tidak ditemukan.');return}
@@ -1470,7 +1835,7 @@ function saveInv(id){
     }
     toast('Bahan "'+name+'" diperbarui'+(unitChanged?' · satuan '+prevUnit+' → '+unit:'')+(delta!==0?' · stok berubah '+fmtQty(prevStock)+' → '+fmtQty(stock)+' '+unit:'')+'.');
   }
-  closeModal();render('inventory',true);
+  closeModal();render(currentPage==='recipes'?'recipes':'inventory',true);
 }
 const ADJ_MODES=[['opname','Stok opname (hitung ulang fisik)'],['in','Masuk stok (tambah)'],['out','Keluar stok (kurang)']];
 const ADJ_REASONS={
@@ -1597,7 +1962,7 @@ function saveInvOpname(){
     changes.forEach(()=>{store.stockLog.pop()});
     toast('Gagal menyimpan opname.');return;
   }
-  closeModal();render('inventory',true);
+  closeModal();render(currentPage==='recipes'?'recipes':'inventory',true);
   toast('Opname tersimpan · '+changes.length+' bahan berubah selisihnya.');
 }
 function askDeleteInv(id){
@@ -1621,7 +1986,7 @@ function deleteInv(id){
     backups.forEach(b=>{b.r.items=b.items});
     toast('Gagal menyimpan perubahan.');return;
   }
-  closeModal();render('inventory',true);
+  closeModal();render(currentPage==='recipes'?'recipes':'inventory',true);
   toast('Bahan "'+removed.name+'" dihapus'+(touched.length?' dari '+touched.length+' resep':'')+'.');
 }
 
@@ -1636,10 +2001,12 @@ const portionsMult=(r,portions)=>(Number(portions)||0)/recipeYield(r);
 /* Bentangkan resep menjadi daftar pemakaian bahan riil:
    - baris dengan `sub`  = sub-resep produk lain (dibentangkan berulang, anti-loop)
    - baris dengan `v`    = bahan khusus varian (ikut hanya saat varian cocok)
+   - baris dengan `waste`= susut (%) 0..99 ikut memperbesar kebutuhan & HPP
    - `mult`             = perporsi × jumlah porsi yang dipesan */
 function expandBomItems(items,mult,variant,seen,out){
   (items||[]).forEach(it=>{
     if(it&&it.v&&variant&&String(it.v)!==String(variant))return;
+    const wf=1+(Math.max(0,Math.min(99,Number(it&&it.waste)||0))/100);
     if(it&&it.sub){
       const key=String(it.sub);
       if(seen[key])return;                       /* jangan berputar antar sub-resep */
@@ -1648,11 +2015,11 @@ function expandBomItems(items,mult,variant,seen,out){
       /* `it.qty` = porsi sub-resep per batch induk → dibagi yield sub-resep
          (takaran sub-resep juga per batch, bukan per porsi) */
       const subY=Number(sr.yield)>0?Number(sr.yield):1;
-      expandBomItems(sr.items,((Number(it.qty)||1)*mult)/subY,variant,nest,out);
+      expandBomItems(sr.items,((Number(it.qty)||1)*wf*mult)/subY,variant,nest,out);
       return;
     }
     if(!it||!it.invId)return;
-    const q=(Number(it.qty)||0)*mult;
+    const q=(Number(it.qty)||0)*wf*mult;
     if(q<=0)return;
     const hit=out.find(o=>String(o.invId)===String(it.invId));
     if(hit)hit.qty+=q;else out.push({invId:String(it.invId),qty:q});
@@ -1660,28 +2027,97 @@ function expandBomItems(items,mult,variant,seen,out){
   return out;
 }
 function bomUsage(r,mult,variant){return expandBomItems((r&&r.items)||[],mult||1,variant,{},[])}
+/* Rincian satu baris bahan resep (konversi satuan tampilan, harga per satuan pilihan, susut, subtotal) */
+function recipeItemMetrics(it){
+  const waste=Math.max(0,Math.min(99,Number(it&&it.waste)||0));
+  const wf=1+(waste/100);
+  if(it&&it.sub){
+    const sp=productById(it.sub);
+    const subR=sp?recipeOf(sp.id):null;
+    const subPer=subR?(bomCost(subR)/recipeYield(subR)):0;
+    const qty=Number(it.qty)||0;
+    return {
+      isSub:true,isPack:false,subProd:sp,inv:null,
+      name:sp?sp.name:'Sub-resep hilang',
+      dispQty:qty,unit:'porsi',baseUnit:'porsi',
+      unitCost:subPer,waste:waste,subtotal:qty*subPer*wf
+    };
+  }
+  const x=it&&it.invId?invById(it.invId):null;
+  const baseUnit=x?String(x.unit||'pcs'):'';
+  const rawU=it&&it.u?String(it.u):baseUnit;
+  const toDisp=(rawU&&baseUnit&&unitKey(rawU)!==unitKey(baseUnit))?unitConvert(baseUnit,rawU):1;
+  const validU=(toDisp!==null&&toDisp>0)?rawU:baseUnit;
+  const fDisp=(validU&&baseUnit&&unitKey(validU)!==unitKey(baseUnit))?(unitConvert(baseUnit,validU)||1):1;
+  const fBase=(validU&&baseUnit&&unitKey(validU)!==unitKey(baseUnit))?(unitConvert(validU,baseUnit)||1):1;
+  const baseQty=Number(it&&it.qty)||0;
+  const dispQty=roundQ(baseQty*fDisp);
+  const baseCost=x?(Number(x.cost)||0):0;
+  const unitCost=baseCost*fBase;
+  const subtotal=baseQty*wf*baseCost;
+  const isPack=(it&&it.kind==='pack')||((!it||it.kind!=='raw')&&x&&String(x.cat||'').toLowerCase()==='kemasan');
+  return {
+    isSub:false,isPack:isPack,subProd:null,inv:x,
+    name:x?x.name:'Bahan hilang',
+    dispQty:dispQty,unit:validU,baseUnit:baseUnit,
+    unitCost:unitCost,waste:waste,subtotal:subtotal
+  };
+}
+/* Rincian biaya batch & HPP per porsi: pisahkan Bahan Baku vs Kemasan & Overhead + estimasi maks. porsi */
+function bomBreakdown(r,variant){
+  const items=(r&&r.items)||[];
+  const yieldN=recipeYield(r);
+  const overhead=Math.max(0,Number(r&&r.overhead)||0);
+  let rawBatch=0,packBatch=0;
+  items.forEach(it=>{
+    if(it&&it.v&&variant&&String(it.v)!==String(variant))return;
+    const m=recipeItemMetrics(it);
+    if(m.isPack)packBatch+=m.subtotal;else rawBatch+=m.subtotal;
+  });
+  packBatch+=overhead;
+  const total=rawBatch+packBatch;
+  const rawPer=rawBatch/yieldN;
+  const packPer=packBatch/yieldN;
+  const hppPer=total/yieldN;
+  const rawPct=total>0?Math.round((rawBatch/total)*100):0;
+  const packPct=total>0?(100-rawPct):0;
+  /* estimasi maks porsi yang bisa diproduksi dari stok persediaan saat ini */
+  const perPortionUsage=bomUsage(r,1/yieldN,variant);
+  let maxPortions=perPortionUsage.length?Infinity:0;
+  perPortionUsage.forEach(u=>{
+    const x=invById(u.invId);
+    if(!x||u.qty<=0){maxPortions=0;return}
+    const avail=Math.floor((Number(x.stock)||0)/u.qty);
+    if(avail<maxPortions)maxPortions=avail;
+  });
+  if(!isFinite(maxPortions))maxPortions=0;
+  return {
+    rawBatch:rawBatch,packBatch:packBatch,overhead:overhead,total:total,
+    yieldN:yieldN,rawPer:rawPer,packPer:packPer,hppPer:hppPer,
+    rawPct:rawPct,packPct:packPct,maxPortions:maxPortions
+  };
+}
 function bomCost(r,variant){
-  return bomUsage(r,1,variant).reduce((n,u)=>{
+  if(!r)return 0;
+  const ov=Math.max(0,Number(r.overhead)||0);
+  return ov+bomUsage(r,1,variant).reduce((n,u)=>{
     const x=invById(u.invId);
     return n+u.qty*(x?Number(x.cost)||0:0);
   },0);
 }
 function recipeSummary(it){
-  if(it.sub){
-    const sp=productById(it.sub);
-    return fmtQty(it.qty)+' porsi '+(sp?esc(sp.name):'sub-resep hilang');
-  }
-  const x=invById(it.invId);
-  if(!x)return 'Bahan hilang';
-  return fmtQty(it.qty)+' '+esc(x.unit)+' '+esc(x.name);
+  const m=recipeItemMetrics(it);
+  if(m.isSub)return fmtQty(m.dispQty)+' porsi '+esc(m.name);
+  if(!m.inv)return 'Bahan hilang';
+  return fmtQty(m.dispQty)+' '+esc(unitShort(m.unit))+' '+esc(m.name);
 }
 function recipeLogPanel(){
-  const logs=recipeLogs().slice().sort((a,b)=>(Number(b.t)||0)-(Number(a.t)||0)).slice(0,8);
+  const logs=recipeLogs().slice().sort((a,b)=>(Number(b.t)||0)-(Number(a.t)||0)).slice(0,10);
   const body=logs.length?logs.map(e=>{
     const p=productById(e.productId);
     const items=(e.items||[]).map(recipeSummary).join(' · ')||'—';
     return `<tr><td>${fmtDate(dayKeyOf(e.t))}<span class="subcell">${e.t?new Date(e.t).toTimeString().slice(0,5):''}</span></td>
-      <td><b>${esc(p?p.name:'Produk terhapus')}</b><span class="subcell">${esc(e.note||'Perubahan komposisi')}${Number(e.yield)>1?' · '+e.yield+' porsi per batch':''}</span></td>
+      <td><b>${esc(p?p.name:'Produk terhapus')}</b><span class="subcell">${esc(e.note||'Perubahan komposisi')}${e.version?' · '+esc(e.version):''}${Number(e.yield)>1?' · '+e.yield+' porsi per batch':''}</span></td>
       <td>${items}</td><td>${esc(e.by||'—')}</td></tr>`;
   }).join(''):'<tr><td colspan="4" class="empty-state">Belum ada perubahan resep. Setiap penyimpanan resep akan tercatat di sini — transaksi penjualan lama tidak dihitung ulang.</td></tr>';
   return `<div class="panel">
@@ -1691,180 +2127,747 @@ function recipeLogPanel(){
   </div>`;
 }
 const dayKeyOf=ms=>{const d=new Date(Number(ms)||Date.now());return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
-function recipesPage(){
+
+/* ---------- Resep & BOM Studio state ---------- */
+let recipeStudioPid='';
+let recipeListFilter='all';
+let recipeListQuery='';
+let recipeDraft=null;
+
+const BOM_SVG_GRIP='<svg class="bom-ico-grip" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.2"/><circle cx="10.5" cy="3.5" r="1.2"/><circle cx="5.5" cy="8" r="1.2"/><circle cx="10.5" cy="8" r="1.2"/><circle cx="5.5" cy="12.5" r="1.2"/><circle cx="10.5" cy="12.5" r="1.2"/></svg>';
+const BOM_SVG_TREE='<svg class="bom-ico-sub" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-6"/><path d="M12 16a5 5 0 0 0 5-5c0-3-2.5-6-5-9-2.5 3-5 6-5 9a5 5 0 0 0 5 5z"/></svg>';
+const BOM_SVG_TRASH='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>';
+const BOM_SVG_DUP='<svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const BOM_SVG_SAVE='<svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>';
+const BOM_SVG_BACK='<svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+
+function bumpRecipeVersion(ver){
+  const m=/^v?(\d+)\.(\d+)$/.exec(String(ver||'').trim());
+  if(!m)return 'v1.1';
+  return 'v'+m[1]+'.'+(parseInt(m[2],10)+1);
+}
+function defaultVariantLabel(p){
+  const vs=(p&&p.variants)||[];
+  if(vs.length)return variantName(vs[0]);
+  return 'Reguler';
+}
+function initRecipeDraft(pid){
+  const p=productById(pid);
+  if(!p)return null;
+  const r=recipeOf(pid);
+  return {
+    pid:String(pid),
+    sku:String((r&&r.sku)||(p.sku)||autoSkuFor(p.name)),
+    variantLabel:String((r&&r.variantLabel)||defaultVariantLabel(p)),
+    simVariant:'',
+    yield:(r&&Number(r.yield)>0)?Number(r.yield):1,
+    yieldUnit:String((r&&r.yieldUnit)||'Porsi'),
+    version:String((r&&r.version)||'v1.0'),
+    active:r?(r.active!==false):true,
+    overhead:Number(r&&r.overhead)||0,
+    notes:String((r&&r.notes)||''),
+    simPrice:null,
+    showQuick:false,
+    items:(r&&r.items?r.items.map(it=>{
+      const o={qty:Number(it.qty)||0};
+      if(it.sub)o.sub=String(it.sub);
+      else o.invId=String(it.invId||'');
+      if(it.v)o.v=String(it.v);
+      if(it.u)o.u=String(it.u);
+      if(Number(it.waste)>0)o.waste=Number(it.waste);
+      if(it.kind)o.kind=String(it.kind);
+      return o;
+    }):[])
+  };
+}
+function activeDraftPrice(d,p){
+  if(d&&d.simPrice!==null&&isFinite(Number(d.simPrice))&&Number(d.simPrice)>=0)return Number(d.simPrice);
+  if(p&&d&&d.simVariant){
+    const hit=(p.variants||[]).find(v=>variantName(v)===d.simVariant);
+    if(hit&&typeof hit==='object'&&Number(hit.price)>0)return Number(hit.price);
+  }
+  return Number(p&&p.price)||0;
+}
+function fmtUnitPrice(unitCost,unit){
+  const rounded=unitCost>=100?Math.round(unitCost):(Math.round(unitCost*10)/10);
+  const str=rounded.toLocaleString('id-ID',{maximumFractionDigits:1});
+  return 'Rp '+str+'/'+unitShort(unit);
+}
+function recipeStudioRowHtml(it,i,p,canWrite){
+  const dis=canWrite?'':' disabled';
+  const m=recipeItemMetrics(it);
+  const variants=((p&&p.variants)||[]).map(variantName).filter(Boolean);
+  const varTag=variants.length
+    ? `<select class="bom-var-pill" data-bom-var="${i}" aria-label="Varian khusus"${dis}><option value="">Semua varian</option>${variants.map(v=>`<option value="${esc(v)}"${String(it.v||'')===v?' selected':''}>${esc(v)}</option>`).join('')}</select>`
+    : '';
+  if(it.sub){
+    const subOpts=products.filter(pp=>String(pp.id)!==String(p&&p.id)&&recipeOf(pp.id)).map(pp=>
+      `<option value="${esc(String(pp.id))}"${String(it.sub)===String(pp.id)?' selected':''}>${esc(pp.name)} (Sub-Resep)</option>`
+    ).join('');
+    return `<tr class="bom-tr bom-tr-sub" data-bom-idx="${i}">
+      <td class="bom-td-name">
+        <div class="bom-name-cell">
+          <span class="bom-grip">${BOM_SVG_GRIP}</span>
+          <select class="bom-cell-in bom-pick-sel" data-bom-sub="${i}" aria-label="Pilih sub-resep"${dis}>${subOpts||'<option value="">Sub-resep hilang</option>'}</select>
+          <span class="bom-sub-badge" title="Sub-resep">${BOM_SVG_TREE}</span>
+          ${varTag}
+        </div>
+      </td>
+      <td class="bom-td-qty"><input class="bom-cell-in num-in" data-bom-qty="${i}" inputmode="decimal" value="${fmtQty(m.dispQty)}" aria-label="Takaran sub-resep"${dis}></td>
+      <td class="bom-td-unit"><span class="bom-cell-static">Porsi</span></td>
+      <td class="bom-td-waste"><div class="bom-waste-box"><input class="bom-cell-in num-in" data-bom-waste="${i}" inputmode="decimal" value="${m.waste}" aria-label="Susut persen"${dis}><span>%</span></div></td>
+      <td class="bom-td-price"><span class="bom-price-pill" data-bom-uprice="${i}">${esc(fmtUnitPrice(m.unitCost,'porsi'))}</span></td>
+      <td class="bom-td-sub" data-bom-subcost="${i}">${money(Math.round(m.subtotal))}</td>
+      <td class="bom-td-act">${canWrite?`<button type="button" class="bom-del-btn" data-action="recipe-remove:${i}" aria-label="Hapus baris">${BOM_SVG_TRASH}</button>`:''}</td>
+    </tr>`;
+  }
+  const x=m.inv;
+  const invOpts=store.inventory.map(inv=>
+    `<option value="${esc(String(inv.id))}"${String(it.invId)===String(inv.id)?' selected':''}>${esc(inv.name)}</option>`
+  ).join('');
+  const units=x?compatibleUnits(x.unit):[{v:m.unit||'pcs',l:unitDisplayName(m.unit||'pcs')}];
+  const unitOpts=units.map(u=>
+    `<option value="${esc(u.v)}"${unitKey(u.v)===unitKey(m.unit)?' selected':''}>${esc(u.l)}</option>`
+  ).join('');
+  return `<tr class="bom-tr${m.isPack?' bom-tr-pack':''}" data-bom-idx="${i}">
+    <td class="bom-td-name">
+      <div class="bom-name-cell">
+        <span class="bom-grip">${BOM_SVG_GRIP}</span>
+        <select class="bom-cell-in bom-pick-sel" data-bom-inv="${i}" aria-label="Pilih bahan baku"${dis}>${invOpts||'<option value="">Bahan hilang</option>'}</select>
+        ${m.isPack?'<span class="bom-kind-tag is-pack">Kemasan</span>':''}
+        ${varTag}
+      </div>
+    </td>
+    <td class="bom-td-qty"><input class="bom-cell-in num-in" data-bom-qty="${i}" inputmode="decimal" value="${fmtQty(m.dispQty)}" aria-label="Takaran bahan"${dis}></td>
+    <td class="bom-td-unit"><select class="bom-cell-in bom-unit-sel" data-bom-unit="${i}" aria-label="Satuan takaran"${dis}>${unitOpts}</select></td>
+    <td class="bom-td-waste"><div class="bom-waste-box"><input class="bom-cell-in num-in" data-bom-waste="${i}" inputmode="decimal" value="${m.waste}" aria-label="Susut persen"${dis}><span>%</span></div></td>
+    <td class="bom-td-price"><span class="bom-price-pill" data-bom-uprice="${i}">${esc(fmtUnitPrice(m.unitCost,m.unit))}</span></td>
+    <td class="bom-td-sub" data-bom-subcost="${i}">${money(Math.round(m.subtotal))}</td>
+    <td class="bom-td-act">${canWrite?`<button type="button" class="bom-del-btn" data-action="recipe-remove:${i}" aria-label="Hapus baris">${BOM_SVG_TRASH}</button>`:''}</td>
+  </tr>`;
+}
+function recipeStudioHtml(){
+  const d=recipeDraft||initRecipeDraft(recipeStudioPid);
+  if(!d){recipeStudioPid='';return recipesListHtml()}
+  recipeDraft=d;
+  const p=productById(d.pid);
+  if(!p){recipeStudioPid='';recipeDraft=null;return recipesListHtml()}
   const canWrite=window.canPerm('recipes','update');
-  const rows=products.length?products.map(p=>{
+  const dis=canWrite?'':' disabled';
+  const bd=bomBreakdown({items:d.items,yield:d.yield,overhead:d.overhead},d.simVariant);
+  const price=activeDraftPrice(d,p);
+  const hpp=Math.round(bd.hppPer);
+  const gp=price-hpp;
+  const margin=price>0?((gp/price)*100):0;
+  const fc=price>0?((hpp/price)*100):0;
+  const mCls=margin>=50?'good':(margin>=30?'warn':'bad');
+  const prodOpts=products.map(pp=>{
+    const hasR=!!recipeOf(pp.id);
+    return `<option value="${esc(String(pp.id))}"${String(pp.id)===String(p.id)?' selected':''}>${esc(pp.name)}${hasR?' ✓':''}</option>`;
+  }).join('');
+  const variants=(p.variants||[]).map(variantName).filter(Boolean);
+  const hasSubCandidates=products.some(pp=>String(pp.id)!==String(p.id)&&recipeOf(pp.id));
+  const yieldUnits=['Porsi','Cup','Gelas','Piring','Mangkuk','Batch','Botol','Pcs'];
+  if(d.yieldUnit&&yieldUnits.indexOf(d.yieldUnit)<0)yieldUnits.unshift(d.yieldUnit);
+  const rows=d.items.length
+    ? d.items.map((it,i)=>recipeStudioRowHtml(it,i,p,canWrite)).join('')
+    : `<tr><td colspan="7" class="bom-empty-row">Belum ada komposisi bahan baku. Klik <b>+ Tambah Bahan Baku</b> di bawah untuk memasukkan takaran (mis. 18 gr kopi, 150 ml susu, 1 ml sirup).</td></tr>`;
+  const priceDiff=d.simPrice!==null&&Number(d.simPrice)!==(Number(p.price)||0);
+
+  return `<div class="bom-studio" id="bomStudio">
+    <div class="bom-topbar">
+      <div class="bom-crumb-group">
+        <button type="button" class="bom-crumb-back" data-action="recipe-back">${BOM_SVG_BACK} Resep &amp; BOM</button>
+        <span class="bom-crumb-sep" aria-hidden="true">/</span>
+        <h1 class="bom-studio-title">${esc(p.name)}${d.variantLabel?` <span class="bom-title-var">(${esc(d.variantLabel)})</span>`:''}</h1>
+        <button type="button" class="bom-status-pill${d.active?' is-active':' is-draft'}" data-action="recipe-toggle-active" title="Klik untuk ubah status aktif"${dis}><span class="bom-status-dot"></span>${d.active?'Aktif':'Draft'} • ${esc(d.version||'v1.0')}</button>
+      </div>
+      <div class="bom-top-actions">
+        ${canWrite?`<button type="button" class="btn bom-btn-dup" data-action="recipe-dup">${BOM_SVG_DUP} Duplikat Resep</button>
+        <button type="button" class="btn btn-primary bom-btn-save" data-action="recipe-save">${BOM_SVG_SAVE} Simpan Resep</button>`:''}
+      </div>
+    </div>
+
+    <div class="bom-studio-grid">
+      <div class="bom-studio-main">
+        <!-- Kartu 1: Produk & Yield -->
+        <section class="bom-card">
+          <div class="bom-card-head">
+            <h2>Produk &amp; Yield</h2>
+            ${variants.length?`<div class="bom-var-sim"><label for="bomSimVar">Simulasi varian:</label><select class="input input-sm" id="bomSimVar"><option value="">Standar (${money(p.price)})</option>${variants.map(v=>`<option value="${esc(v)}"${d.simVariant===v?' selected':''}>${esc(v)}</option>`).join('')}</select></div>`:''}
+          </div>
+          <div class="bom-meta-grid">
+            <div class="bom-meta-item">
+              <label for="bomSwitchProd">Nama Produk</label>
+              <select class="bom-meta-in" id="bomSwitchProd">${prodOpts}</select>
+            </div>
+            <div class="bom-meta-item">
+              <label for="bomSku">SKU</label>
+              <input class="bom-meta-in" id="bomSku" maxlength="24" placeholder="KSA-001" value="${esc(d.sku)}"${dis}>
+            </div>
+            <div class="bom-meta-item">
+              <label for="bomVariantLabel">Varian / Ukuran</label>
+              <input class="bom-meta-in" id="bomVariantLabel" maxlength="36" placeholder="Reguler (250ml)" value="${esc(d.variantLabel)}"${dis}>
+            </div>
+            <div class="bom-meta-item">
+              <label for="bomYield">Hasil Jadi (Yield)</label>
+              <div class="bom-yield-wrap">
+                <input class="bom-meta-in num-in" id="bomYield" inputmode="numeric" value="${d.yield}" placeholder="1"${dis}>
+                <select class="bom-meta-in bom-yield-unit" id="bomYieldUnit"${dis}>${yieldUnits.map(u=>`<option value="${esc(u)}"${u===d.yieldUnit?' selected':''}>${esc(u)}</option>`).join('')}</select>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Kartu 2: Komposisi Bahan Baku & Kemasan -->
+        <section class="bom-card">
+          <div class="bom-card-head">
+            <div>
+              <h2>Komposisi Bahan Baku &amp; Kemasan</h2>
+              <p class="bom-card-sub">Atur takaran per batch dalam gr, ml, kg, liter, atau pcs — konversi satuan &amp; susut dihitung otomatis.</p>
+            </div>
+            ${canWrite?`<div class="bom-card-tools">
+              <button type="button" class="link-btn" data-action="recipe-toggle-quick">${d.showQuick?'Tutup input cepat':'Input cepat (paste)'}</button>
+              <button type="button" class="link-btn" data-action="inv-add">+ Bahan baru</button>
+            </div>`:''}
+          </div>
+
+          ${d.showQuick&&canWrite?`<div class="bom-quick-panel">
+            <label class="field"><span>Paste banyak bahan sekaligus — satu baris per bahan: <b>nama takaran [satuan]</b></span>
+              <textarea class="input bom-quick-ta" id="bomQuick" rows="3" spellcheck="false" placeholder="Biji Kopi 18 g&#10;Susu UHT 150 ml&#10;Gula Aren 25 ml"></textarea>
+            </label>
+            <div class="bom-quick-row">
+              <button type="button" class="btn btn-sm" data-action="recipe-quick">＋ Tambahkan semua baris</button>
+              <span class="bom-quick-msg" id="bomQuickMsg"></span>
+            </div>
+          </div>`:''}
+
+          <div class="table-wrap bom-table-wrap">
+            <table class="bom-comp-table">
+              <thead>
+                <tr>
+                  <th>Nama Bahan</th>
+                  <th class="col-qty">Takaran</th>
+                  <th class="col-unit">Satuan</th>
+                  <th class="col-waste">Susut (%)</th>
+                  <th class="col-price">Harga Satuan</th>
+                  <th class="col-sub">Subtotal</th>
+                  <th class="col-act"></th>
+                </tr>
+              </thead>
+              <tbody id="bomCompBody">${rows}</tbody>
+            </table>
+          </div>
+
+          ${canWrite?`<div class="bom-add-bar">
+            <button type="button" class="bom-add-link" data-action="recipe-add" ${store.inventory.length?'':'disabled'}>＋ Tambah Bahan Baku</button>
+            <button type="button" class="bom-add-link secondary" data-action="recipe-add-pack">＋ Tambah Kemasan</button>
+            ${hasSubCandidates?`<button type="button" class="bom-add-link secondary" data-action="recipe-add-sub">＋ Tambah Sub-Resep</button>`:''}
+            ${!store.inventory.length?`<span class="bom-no-inv">Belum ada bahan di Persediaan — <button type="button" class="link-btn" data-action="inv-add">Tambah bahan dulu</button></span>`:''}
+          </div>`:''}
+        </section>
+
+        <!-- Kartu 3: Instruksi Dapur & Simulasi Batch -->
+        <section class="bom-card bom-card-extras">
+          <label class="field" style="margin-bottom:0">
+            <span>Instruksi Singkat Dapur / KDS (opsional)</span>
+            <input class="input" id="bomNotes" maxlength="200" value="${esc(d.notes)}" placeholder="Contoh: Ekstrak espresso 30 detik, tuang di atas susu &amp; es"${dis}>
+          </label>
+          <div class="bom-batch-sim">
+            <div class="bom-batch-row">
+              <label for="bomSimN">Simulasi kebutuhan produksi untuk</label>
+              <input class="input input-sm num-in" id="bomSimN" inputmode="decimal" placeholder="10" value="10">
+              <span>${esc(d.yieldUnit||'porsi')}</span>
+              <button type="button" class="btn btn-sm" data-action="recipe-sim">Hitung Kebutuhan</button>
+            </div>
+            <div class="bom-sim-out" id="bomSimOut">Klik <b>Hitung Kebutuhan</b> untuk melihat total belanja &amp; kecukupan stok untuk jumlah pesanan tertentu.</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Sidebar Kanan: Simulasi Biaya & HPP (Real-time) -->
+      <aside class="bom-studio-side">
+        <div class="bom-sim-card">
+          <h2 class="bom-sim-title">Simulasi Biaya &amp; HPP (Real-time)</h2>
+
+          <div class="bom-sim-lines">
+            <div class="bom-sim-line">
+              <span>Total Bahan Baku</span>
+              <b id="bomSimRaw">${money(Math.round(bd.rawPer))}</b>
+            </div>
+            <div class="bom-sim-line">
+              <span>Biaya Kemasan</span>
+              <b id="bomSimPack">${money(Math.round(bd.packPer))}</b>
+            </div>
+          </div>
+
+          <div class="bom-sim-div"><span>total per ${esc((d.yieldUnit||'porsi').toLowerCase())}</span></div>
+
+          <div class="bom-hpp-callout">
+            <span>HPP Final per ${esc(d.yieldUnit||'Porsi')}</span>
+            <strong id="bomSimHpp">${money(hpp)}</strong>
+          </div>
+
+          <div class="bom-price-block">
+            <div class="bom-price-head">
+              <span>Harga Jual Saat Ini</span>
+              <button type="button" class="link-btn" id="bomApplyPriceBtn" data-action="recipe-apply-price" ${priceDiff&&window.canPerm('menu','update')?'':'hidden'}>Simpan ke Menu</button>
+            </div>
+            <div class="bom-price-edit">
+              <span class="bom-rp">Rp</span>
+              <input class="bom-price-in num-in" id="bomSimPrice" type="number" min="0" step="500" value="${price}" aria-label="Simulasi harga jual">
+            </div>
+          </div>
+
+          <div class="bom-margin-block">
+            <span class="bom-margin-label">Margin Laba Kotor</span>
+            <div class="bom-margin-pill ${mCls}" id="bomSimMargin">${price?(margin.toFixed(1).replace('.',',')+'% ('+money(gp)+')'):'Atur harga jual'}</div>
+          </div>
+
+          <div class="bom-kpi-mini">
+            <div><span>Food Cost</span><b id="bomSimFc">${price?fc.toFixed(1).replace('.',',')+'%':'—'}</b></div>
+            <div><span>Maks. dari Stok</span><b id="bomSimMax">${d.items.length?bd.maxPortions+' '+esc((d.yieldUnit||'porsi').toLowerCase()):'—'}</b></div>
+          </div>
+
+          <div class="bom-ratio-block">
+            <div class="bom-ratio-track" role="img" aria-label="Proporsi biaya bahan baku dan kemasan">
+              <i class="bom-ratio-raw" id="bomBarRaw" style="width:${bd.rawPct}%"></i>
+              <i class="bom-ratio-pack" id="bomBarPack" style="width:${bd.packPct}%"></i>
+            </div>
+            <div class="bom-ratio-legend">
+              <div><span class="bom-dot raw"></span>Bahan Baku<b id="bomPctRaw">${bd.rawPct}%</b></div>
+              <div><span class="bom-dot pack"></span>Kemasan<b id="bomPctPack">${bd.packPct}%</b></div>
+            </div>
+          </div>
+
+          <p class="bom-sim-foot">Saat pesanan produk dibuat &amp; dibayar, stok bahan di atas otomatis berkurang sesuai takaran &amp; resep langsung tampil di Dapur (KDS).</p>
+        </div>
+      </aside>
+    </div>
+  </div>`;
+}
+function recipesListHtml(){
+  const canWrite=window.canPerm('recipes','update');
+  const q=recipeListQuery.trim().toLowerCase();
+  const enriched=products.map(p=>{
     const r=recipeOf(p.id);
     const items=(r&&r.items)||[];
-    const yieldN=r&&Number(r.yield)>0?Number(r.yield):1;
-    const total=bomCost(r||{items:[]});
-    const per=total/yieldN;
+    const bd=items.length?bomBreakdown(r):null;
+    const hpp=bd?Math.round(bd.hppPer):0;
     const price=Number(p.price)||0;
-    const gp=price-per;
-    const fc=price>0?Math.round(per/price*100):0;
-    const used=items.length?items.map(recipeSummary).join(' · '):'';
-    return `<tr><td><b>${esc(p.name)}</b><span class="subcell">${esc(p.cat||'Menu')} · ${money(price)}${yieldN>1?' · '+yieldN+' porsi':' · 1 porsi'}</span></td>
-      <td>${items.length?used:'<span class="status pending">Belum ada resep</span>'}</td>
-      <td>${items.length?money(per)+'<span class="subcell">batch '+money(total)+'</span>':'—'}</td>
-      <td>${items.length&&price?'<b style="color:'+(gp>=0?'var(--gold-deep)':'var(--red)')+'">'+money(gp)+'</b>':'—'}</td>
-      <td>${items.length&&price?(fc>70?'<span class="status cancelled">'+fc+'%</span>':fc>50?'<span class="status pending">'+fc+'%</span>':'<span class="status ready">'+fc+'%</span>'):'—'}</td>
-      <td style="text-align:right">${canWrite?`<button class="link-btn" data-action="recipe-edit:${esc(String(p.id))}">${items.length?'Ubah resep':'Buat resep'} →</button>`:(items.length?'<span class="hint-inline">hanya baca</span>':'—')}</td></tr>`;
-  }).join(''):'<tr><td colspan="6" class="empty-state">Belum ada produk. Tambahkan menu dulu di halaman <b>Menu &amp; produk</b>.</td></tr>';
-  const withYield=store.recipes.filter(r=>Number(r.yield)>1).length;
-  return `${heading('Resep & Bill of Materials','Tentukan bahan apa yang dipakai setiap produk — stok bahan otomatis berkurang saat pesanan dibayar.','')}
+    const gp=price-hpp;
+    const margin=price>0&&items.length?((gp/price)*100):0;
+    const fc=price>0&&items.length?Math.round((hpp/price)*100):0;
+    return {p,r,items,bd,hpp,price,gp,margin,fc};
+  });
+  const filtered=enriched.filter(x=>{
+    if(recipeListFilter==='done'&&!x.items.length)return false;
+    if(recipeListFilter==='none'&&x.items.length)return false;
+    if(recipeListFilter==='low'&&(!x.items.length||!x.price||x.margin>=50))return false;
+    if(q){
+      const hay=[x.p.name,x.p.sku,x.r&&x.r.sku,x.p.cat,x.items.map(it=>recipeItemMetrics(it).name).join(' ')].filter(Boolean).join(' ').toLowerCase();
+      if(hay.indexOf(q)<0)return false;
+    }
+    return true;
+  });
+  const rows=filtered.length?filtered.map(({p,r,items,bd,hpp,price,gp,margin,fc})=>{
+    const mCls=margin>=50?'good':(margin>=30?'warn':'bad');
+    const pills=items.slice(0,3).map(it=>`<span class="bom-ing-chip">${recipeSummary(it)}</span>`).join('')
+      +(items.length>3?`<span class="bom-ing-more">+${items.length-3}</span>`:'');
+    const sku=(r&&r.sku)||p.sku||'';
+    const ver=(r&&r.version)||'';
+    return `<tr class="bom-list-row">
+      <td>
+        <b>${esc(p.name)}</b>
+        <span class="subcell">${sku?esc(sku)+' · ':''}${esc(p.cat||'Menu')} · ${money(price)}${ver?' · '+esc(ver):''}</span>
+      </td>
+      <td>${items.length?`<div class="bom-ing-chips">${pills}</div>`:'<span class="status pending">Belum ada resep</span>'}</td>
+      <td class="num-cell">${items.length?money(hpp)+'<span class="subcell">yield '+recipeYield(r)+' '+esc((r&&r.yieldUnit)||'porsi')+'</span>':'—'}</td>
+      <td>${items.length&&price?`<span class="bom-margin-pill ${mCls}">${margin.toFixed(1).replace('.',',')}% · ${money(gp)}</span>`:'—'}</td>
+      <td class="num-cell">${items.length&&price?(fc>60?'<span class="status cancelled">'+fc+'%</span>':fc>40?'<span class="status pending">'+fc+'%</span>':'<span class="status ready">'+fc+'%</span>'):'—'}</td>
+      <td class="num-cell">${items.length?`<b>${bd.maxPortions}</b><span class="subcell">porsi siap</span>`:'—'}</td>
+      <td style="text-align:right">
+        <button class="btn btn-sm${items.length?'':' btn-primary'}" data-action="recipe-edit:${esc(String(p.id))}">${items.length?(canWrite?'Edit Resep':'Lihat Resep'):'Buat Resep →'}</button>
+      </td>
+    </tr>`;
+  }).join(''):`<tr><td colspan="7" class="empty-state">${products.length?'Tidak ada produk yang cocok dengan filter ini.':
+    `<div class="bom-empty-cta">
+      <b>Belum ada produk &amp; resep</b>
+      <p>Tambahkan produk pertama lalu langsung atur takaran bahan bakunya (gr, ml, pcs) di Studio Resep &amp; BOM.</p>
+      <div class="bom-empty-btns">
+        ${canWrite?'<button type="button" class="btn btn-primary" data-action="recipe-new">＋ Buat Resep Pertama</button>':''}
+        ${window.canPerm('inventory','create')?'<button type="button" class="btn" data-action="inv-add">＋ Tambah Bahan Baku</button>':''}
+      </div>
+    </div>`}</td></tr>`;
+
+  const withRec=enriched.filter(x=>x.items.length);
+  const avgHpp=withRec.length?Math.round(withRec.reduce((n,x)=>n+x.hpp,0)/withRec.length):0;
+  const withPrice=withRec.filter(x=>x.price>0);
+  const avgMargin=withPrice.length?(withPrice.reduce((n,x)=>n+x.margin,0)/withPrice.length):0;
+  const lowMarginCount=withPrice.filter(x=>x.margin<50).length;
+
+  return `${heading('Resep & Bill of Materials','Atur takaran bahan baku per produk (gr, ml, pcs), hitung HPP &amp; margin laba otomatis secara real-time, tampilkan resep di Dapur, dan potong stok bahan baku otomatis saat dipesan.',
+    (canWrite?'<button class="btn btn-primary" data-action="recipe-new"><span class="btn-icon">＋</span> Tambah Resep</button>':'')+
+    (window.canPerm('inventory','create')?'<button class="btn" data-action="inv-add"><span class="btn-icon">＋</span> Bahan baru</button>':'')+
+    '<button class="btn" data-page="inventory">Persediaan →</button>')}
   <div class="stats-grid">
-    ${stat('Produk ber-resep',store.recipes.length+' / '+products.length,'sudah punya BOM','✓',products.length-store.recipes.length+' belum')}
-    ${stat('Bahan terpakai',String(store.inventory.length),'jenis bahan tersedia','▧','')}
-    ${stat('Nilai persediaan',money(invValue()),'seluruh bahan baku','⌁','')}
-    ${stat('Rata-rata HPP',products.length&&store.recipes.length?money(products.filter(p=>recipeOf(p.id)).reduce((n,p)=>{const r=recipeOf(p.id);const y=Number(r.yield)>0?Number(r.yield):1;return n+bomCost(r)/y},0)/Math.max(1,products.filter(p=>recipeOf(p.id)).length)):'—','harga pokok per porsi','↘',withYield?withYield+' resep multi-porsi':'semua per porsi')}
+    ${stat('Produk ber-resep',withRec.length+' / '+products.length,'sudah punya komposisi BOM','✓',(products.length-withRec.length)+' belum diatur')}
+    ${stat('Rata-rata HPP',withRec.length?money(avgHpp):'—','biaya pokok per porsi','↘',withRec.length?'termasuk susut & kemasan':'buat resep dulu')}
+    ${stat('Rata-rata Margin',withPrice.length?avgMargin.toFixed(1).replace('.',',')+'%':'—','margin laba kotor produk','⌁',lowMarginCount?lowMarginCount+' margin < 50%':'semua sehat')}
+    ${stat('Bahan tersedia',String(store.inventory.length),'jenis bahan di Persediaan','▧',money(invValue()))}
   </div>
   <div class="panel">
-    <div class="panel-head"><div><div class="panel-title">BOM per produk</div>
-    <div class="panel-caption">Hubungkan produk dengan bahan persediaan atau sub-resep, lengkap dengan takaran &amp; varian</div></div>
-    <button class="link-btn" data-page="inventory">Kelola bahan →</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Produk</th><th>Bahan (takaran)</th><th>HPP / porsi</th><th>Laba kotor</th><th>Food cost %</th><th style="text-align:right">Aksi</th></tr></thead>
-    <tbody>${rows}</tbody></table></div>
-    <div class="hint">Saat pesanan dibayar, stok bahan pada resep dipotong otomatis dan dicatat ke <b>log stok</b> — angka HPP pesanan di-snapshot sehingga perubahan harga beli berikutnya tidak mengubah transaksi lama. Food cost ideal &lt; 30%.</div>
+    <div class="panel-head bom-list-head">
+      <div>
+        <div class="panel-title">Daftar Resep &amp; Margin Produk</div>
+        <div class="panel-caption">Klik <b>Edit Resep</b> / <b>Buat Resep</b> untuk membuka Studio Komposisi &amp; Simulasi HPP Real-time</div>
+      </div>
+      <div class="bom-list-tools">
+        <input class="input input-sm" id="recipeSearch" type="search" placeholder="⌕ Cari produk atau bahan…" value="${esc(recipeListQuery)}" autocomplete="off">
+      </div>
+    </div>
+    <div class="bom-filter-bar">
+      <button type="button" class="filter-chip${recipeListFilter==='all'?' selected':''}" data-action="recipe-filter:all">Semua · ${products.length}</button>
+      <button type="button" class="filter-chip${recipeListFilter==='done'?' selected':''}" data-action="recipe-filter:done">Ber-resep · ${withRec.length}</button>
+      <button type="button" class="filter-chip${recipeListFilter==='none'?' selected':''}" data-action="recipe-filter:none">Belum ada resep · ${products.length-withRec.length}</button>
+      <button type="button" class="filter-chip${recipeListFilter==='low'?' selected':''}" data-action="recipe-filter:low">Margin &lt; 50% · ${lowMarginCount}</button>
+    </div>
+    <div class="table-wrap"><table class="bom-list-table">
+      <thead><tr><th>Produk</th><th>Komposisi Bahan</th><th style="text-align:right">HPP / Porsi</th><th>Margin Laba Kotor</th><th style="text-align:right">Food Cost</th><th style="text-align:right">Estimasi Stok</th><th style="text-align:right">Aksi</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <div class="hint">Saat pesanan dibuat &amp; dibayar, stok bahan baku dipotong otomatis sesuai takaran (termasuk susut %) dan resep langsung muncul di <b>Dapur / KDS</b>.</div>
   </div>
   ${recipeLogPanel()}`;
 }
-
-let recipeDraft=null;
-function recipeRowHtml(it,i,p){
-  const variants=((p&&p.variants)||[]).map(variantName).filter(Boolean);
-  const varSel=`<select class="input input-sm" data-bom-var="${i}" aria-label="Varian bahan">
-    <option value="">Semua varian</option>${variants.map(v=>`<option value="${esc(v)}"${String(it.v||'')===v?' selected':''}>${esc(v)}</option>`).join('')}</select>`;
-  if(it.sub){
-    const sp=productById(it.sub);
-    const subR=sp?recipeOf(sp.id):null;
-    const subPer=bomCost(subR||{items:[]})/(subR&&Number(subR.yield)>0?Number(subR.yield):1);
-    return `<div class="bom-row bom-row-v"><b title="Sub-resep">⟳ ${esc(sp?sp.name:'Sub-resep hilang')}</b>
-      <input class="input input-sm" data-bom-qty="${i}" inputmode="decimal" value="${fmtQty(it.qty)}" aria-label="Jumlah porsi sub-resep">
-      <span class="bom-unit">porsi</span>${varSel}
-      <span class="bom-cost">${money(subPer*(Number(it.qty)||0))}</span>
-      <button class="link-btn danger-link" data-action="recipe-remove:${i}">Hapus</button></div>`;
-  }
-  const x=invById(it.invId);
-  return `<div class="bom-row bom-row-v"><b>${x?esc(x.name):'Bahan hilang'}</b>
-    <input class="input input-sm" data-bom-qty="${i}" inputmode="decimal" value="${fmtQty(it.qty)}" aria-label="Takaran">
-    <span class="bom-unit">${x?esc(x.unit):''}</span>${varSel}
-    <span class="bom-cost">${money((Number(it.qty)||0)*(x?Number(x.cost)||0:0))}</span>
-    <button class="link-btn danger-link" data-action="recipe-remove:${i}">Hapus</button></div>`;
+function recipesPage(){
+  if(recipeStudioPid&&productById(recipeStudioPid))return recipeStudioHtml();
+  recipeStudioPid='';
+  return recipesListHtml();
 }
-function recipeModalHtml(){
-  const d=recipeDraft||{pid:'',items:[]};
+function refreshBomLive(){
+  const d=recipeDraft;
+  const root=document.getElementById('bomStudio');
+  if(!d||!root)return;
   const p=productById(d.pid);
-  const rows=d.items.length?d.items.map((it,i)=>recipeRowHtml(it,i,p)).join('')
-    :'<div class="empty-state">Belum ada bahan — pilih bahan atau sub-resep di bawah lalu klik Tambah.</div>';
-  const usedInv=d.items.filter(it=>it.invId).map(it=>String(it.invId));
-  const usedSub=d.items.filter(it=>it.sub).map(it=>String(it.sub));
-  const invOpts=store.inventory.filter(x=>usedInv.indexOf(String(x.id))<0)
-    .map(x=>`<option value="inv:${esc(String(x.id))}">${esc(x.name)} (${esc(x.unit)} · sisa ${fmtQty(x.stock)})</option>`).join('');
-  const subOpts=products.filter(pp=>String(pp.id)!==String(d.pid)&&usedSub.indexOf(String(pp.id))<0&&recipeOf(pp.id))
-    .map(pp=>`<option value="sub:${esc(String(pp.id))}">${esc(pp.name)} — sub-resep</option>`).join('');
-  const yieldN=Number(d.yield)>0?Number(d.yield):1;
-  const cost=bomCost({items:d.items});
-  const price=Number(p&&p.price)||0;
-  const per=cost/yieldN;
-  return `<div class="modal-head"><span class="provider-mark" style="--pm:#a97c2c">✽</span><div><b>Resep — ${p?esc(p.name):'produk'}</b><small>Bill of Materials · ${yieldN} porsi per batch</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>
-  <div class="bom-list">${rows}</div>
-  <div class="bom-quick">
-    <label class="field"><span>Input cepat — satu baris per bahan: <b>nama takaran [satuan]</b></span>
-      <textarea class="input bom-quick-ta" id="bomQuick" rows="3" spellcheck="false" placeholder="Beras Uji 0,15
-Ayam Uji 100 g
-Bumbu Uji 25 g"></textarea></label>
-    <div class="bom-quick-row">
-      <button class="btn" data-action="recipe-quick" ${invOpts?'':'disabled'}>＋ Tambahkan semua baris</button>
-      <span class="bom-quick-msg" id="bomQuickMsg"></span>
-    </div>
-    <div class="hint">Nama bahan dicocokkan dengan Persediaan (huruf besar/kecil diabaikan) dan satuan yang ditulis dikonversi otomatis ke satuan bahan — <b>100 g</b> menjadi <b>0,1 kg</b>. Baris yang tidak cocok tetap tertulis di kotak ini agar mudah diperbaiki.</div>
-  </div>
-  <div class="bom-add">
-    <select class="input" id="bomPick" ${(invOpts||subOpts)?'':'disabled'}>
-      <optgroup label="Bahan persediaan">${invOpts||'<option value="">Semua bahan sudah dipakai</option>'}</optgroup>
-      ${subOpts?`<optgroup label="Sub-resep produk lain">${subOpts}</optgroup>`:''}
-    </select>
-    <input class="input input-sm" id="bomQty" inputmode="decimal" placeholder="takaran">
-    <button class="btn" data-action="recipe-add" ${(invOpts||subOpts)?'':'disabled'}>＋ Tambah</button>
-  </div>
-  <div class="field-row">
-    <label class="field"><span>Jumlah porsi per batch</span><input class="input" id="bomYield" inputmode="numeric" placeholder="1" value="${yieldN>1?yieldN:''}"></label>
-    <label class="field"><span>Harga jual produk</span><input class="input" value="${price?money(price):'—'}" disabled></label>
-  </div>
-  <div class="bom-total"><span>HPP per porsi · laba kotor</span><b>${money(per)} · ${price?money(price-per):'—'}</b></div>
-  <div class="bom-sim">
-    <label class="field"><span>Kebutuhan untuk jumlah porsi</span>
-      <span class="bom-sim-row"><input class="input input-sm" id="bomSimN" inputmode="decimal" placeholder="mis. 10">
-      <button class="btn" data-action="recipe-sim">Hitung kebutuhan</button></span></label>
-    <div class="bom-sim-out" id="bomSimOut">Takaran resep per batch — dibagi jumlah porsi per batch saat dihitung.</div>
-  </div>
-  <div class="hint">Isi <b>Jumlah porsi per batch</b> bila satu resep menghasilkan beberapa porsi. Pilih <b>varian</b> pada baris bahan bila bahan itu khusus varian tertentu. Harga beli terbaru dari Persediaan langsung dipakai menghitung HPP.</div>
-  <div class="modal-actions"><button class="btn" data-action="close-modal">Batal</button>
-  <button class="btn btn-primary" data-action="recipe-save">Simpan resep</button></div>`;
+  if(!p)return;
+  d.items.forEach((it,i)=>{
+    const m=recipeItemMetrics(it);
+    const upEl=root.querySelector('[data-bom-uprice="'+i+'"]');
+    if(upEl)upEl.textContent=fmtUnitPrice(m.unitCost,m.isSub?'porsi':m.unit);
+    const scEl=root.querySelector('[data-bom-subcost="'+i+'"]');
+    if(scEl)scEl.textContent=money(Math.round(m.subtotal));
+  });
+  const bd=bomBreakdown({items:d.items,yield:d.yield,overhead:d.overhead},d.simVariant);
+  const price=activeDraftPrice(d,p);
+  const hpp=Math.round(bd.hppPer);
+  const gp=price-hpp;
+  const margin=price>0?((gp/price)*100):0;
+  const fc=price>0?((hpp/price)*100):0;
+  const mCls=margin>=50?'good':(margin>=30?'warn':'bad');
+  const set=(id,val)=>{const el=document.getElementById(id);if(el)el.textContent=val};
+  set('bomSimRaw',money(Math.round(bd.rawPer)));
+  set('bomSimPack',money(Math.round(bd.packPer)));
+  set('bomSimHpp',money(hpp));
+  set('bomSimFc',price?fc.toFixed(1).replace('.',',')+'%':'—');
+  set('bomSimMax',d.items.length?bd.maxPortions+' '+String(d.yieldUnit||'porsi').toLowerCase():'—');
+  set('bomPctRaw',bd.rawPct+'%');
+  set('bomPctPack',bd.packPct+'%');
+  const mEl=document.getElementById('bomSimMargin');
+  if(mEl){
+    mEl.className='bom-margin-pill '+mCls;
+    mEl.textContent=price?(margin.toFixed(1).replace('.',',')+'% ('+money(gp)+')'):'Atur harga jual';
+  }
+  const bRaw=document.getElementById('bomBarRaw'),bPack=document.getElementById('bomBarPack');
+  if(bRaw)bRaw.style.width=bd.rawPct+'%';
+  if(bPack)bPack.style.width=bd.packPct+'%';
+  const apBtn=document.getElementById('bomApplyPriceBtn');
+  if(apBtn){
+    const diff=d.simPrice!==null&&Number(d.simPrice)!==(Number(p.price)||0);
+    apBtn.hidden=!(diff&&window.canPerm('menu','update'));
+  }
+}
+function bomSyncRow(i){
+  const d=recipeDraft;
+  const root=document.getElementById('bomStudio');
+  if(!d||!root||!d.items[i])return;
+  const it=d.items[i];
+  const qtyEl=root.querySelector('[data-bom-qty="'+i+'"]');
+  const unitEl=root.querySelector('[data-bom-unit="'+i+'"]');
+  const wasteEl=root.querySelector('[data-bom-waste="'+i+'"]');
+  const varEl=root.querySelector('[data-bom-var="'+i+'"]');
+  const rawDisp=qtyEl?parseAmount(qtyEl.value):0;
+  if(it.sub){
+    if(isFinite(rawDisp)&&rawDisp>0)it.qty=roundQ(rawDisp);
+    else it.qty=0;
+  }else{
+    const x=invById(it.invId);
+    const chosenU=(unitEl&&unitEl.value)||it.u||(x?x.unit:'');
+    it.u=chosenU;
+    if(x&&isFinite(rawDisp)&&rawDisp>0){
+      const f=unitConvert(chosenU,x.unit);
+      it.qty=roundQ(rawDisp*(f||1));
+    }else{
+      it.qty=0;
+    }
+  }
+  const w=wasteEl?parseAmount(wasteEl.value):0;
+  it.waste=(isFinite(w)&&w>=0&&w<=99)?w:0;
+  if(varEl){if(varEl.value)it.v=varEl.value;else delete it.v}
+  refreshBomLive();
+}
+function bomRowInvChanged(i){
+  const d=recipeDraft;
+  const root=document.getElementById('bomStudio');
+  if(!d||!root||!d.items[i])return;
+  const sel=root.querySelector('[data-bom-inv="'+i+'"]');
+  if(!sel)return;
+  const newId=String(sel.value||'');
+  const x=invById(newId);
+  if(!x)return;
+  const it=d.items[i];
+  it.invId=newId;
+  it.u=defaultRecipeUnit(x.unit);
+  delete it.kind;
+  const unitSel=root.querySelector('[data-bom-unit="'+i+'"]');
+  if(unitSel){
+    unitSel.innerHTML=compatibleUnits(x.unit).map(u=>
+      `<option value="${esc(u.v)}"${unitKey(u.v)===unitKey(it.u)?' selected':''}>${esc(u.l)}</option>`
+    ).join('');
+  }
+  bomSyncRow(i);
+  render('recipes',true);
+}
+function bomRowSubChanged(i){
+  const d=recipeDraft;
+  const root=document.getElementById('bomStudio');
+  if(!d||!root||!d.items[i])return;
+  const sel=root.querySelector('[data-bom-sub="'+i+'"]');
+  if(!sel)return;
+  d.items[i].sub=String(sel.value||'');
+  bomSyncRow(i);
 }
 function readRecipeDraft(){
-  const d=recipeDraft;if(!d||!modalEl)return;
-  const y=modalEl.querySelector('#bomYield');
+  const d=recipeDraft;
+  const root=document.getElementById('bomStudio')||modalEl;
+  if(!d||!root)return;
+  const skuEl=root.querySelector('#bomSku');
+  if(skuEl)d.sku=String(skuEl.value||'').trim().slice(0,32);
+  const vlEl=root.querySelector('#bomVariantLabel');
+  if(vlEl)d.variantLabel=String(vlEl.value||'').trim().slice(0,40);
+  const y=root.querySelector('#bomYield');
   if(y){
     const n=parseInt(String(y.value||'').replace(/\D/g,''),10);
     d.yield=(isFinite(n)&&n>=1&&n<=1000)?n:1;
   }
-  const qtyInputs=modalEl.querySelectorAll('[data-bom-qty]');
-  const varSel=modalEl.querySelectorAll('[data-bom-var]');
+  const yu=root.querySelector('#bomYieldUnit');
+  if(yu)d.yieldUnit=String(yu.value||'Porsi').trim().slice(0,16);
+  const ov=root.querySelector('#bomOverhead');
+  if(ov){
+    const n=parseAmount(ov.value);
+    d.overhead=(isFinite(n)&&n>=0)?Math.round(n):0;
+  }
+  const nt=root.querySelector('#bomNotes');
+  if(nt)d.notes=String(nt.value||'').trim().slice(0,300);
   let bad=false;
   d.items.forEach((it,i)=>{
-    const el=qtyInputs[i];
-    if(el){
-      /* parseAmount: koma = desimal, titik = pemisah ribuan — konsisten dengan
-         seluruh input angka lain (dulu "1,5" jadi 15 karena replace titik buta) */
-      const n=parseAmount(el.value);
-      if(!isFinite(n)||n<=0)bad=true;else it.qty=n;
+    const qtyEl=root.querySelector('[data-bom-qty="'+i+'"]');
+    const unitEl=root.querySelector('[data-bom-unit="'+i+'"]');
+    const wasteEl=root.querySelector('[data-bom-waste="'+i+'"]');
+    const varEl=root.querySelector('[data-bom-var="'+i+'"]');
+    if(qtyEl){
+      const n=parseAmount(qtyEl.value);
+      if(!isFinite(n)||n<=0){bad=true}
+      else if(it.sub){it.qty=roundQ(n)}
+      else{
+        const x=invById(it.invId);
+        const chosenU=(unitEl&&unitEl.value)||it.u||(x?x.unit:'');
+        it.u=chosenU;
+        const f=(x&&chosenU&&unitKey(chosenU)!==unitKey(x.unit))?(unitConvert(chosenU,x.unit)||1):1;
+        it.qty=roundQ(n*f);
+      }
     }
-    const vs=varSel[i];
-    if(vs){if(vs.value)it.v=vs.value;else delete it.v}
+    if(wasteEl){
+      const w=parseAmount(wasteEl.value);
+      it.waste=(isFinite(w)&&w>=0&&w<=99)?w:0;
+    }
+    if(varEl){if(varEl.value)it.v=varEl.value;else delete it.v}
   });
   if(bad)throw new Error('qty');
 }
 function openRecipe(pid){
-  if(!window.canPerm('recipes','update')){toast('Role Anda tidak punya izin mengubah resep.');return}
+  if(!window.canPerm('recipes','read')){toast('Role Anda tidak punya izin membuka resep.');return}
   const p=productById(pid);if(!p){toast('Produk tidak ditemukan.');return}
-  const r=recipeOf(pid);
-  recipeDraft={pid:pid,yield:(r&&Number(r.yield)>0)?Number(r.yield):1,
-    items:(r&&r.items?r.items.map(it=>{
-      const o={qty:Number(it.qty)||0};
-      if(it.sub)o.sub=String(it.sub);else o.invId=String(it.invId||'');
-      if(it.v)o.v=String(it.v);
-      if(it.u)o.u=String(it.u);
-      return o;
-    }):[])};
-  openModal(recipeModalHtml());
+  closeModal();
+  recipeStudioPid=String(pid);
+  recipeDraft=initRecipeDraft(pid);
+  render('recipes',true);
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function openRecipeNew(){
+  if(!window.canPerm('recipes','update')){toast('Role Anda tidak punya izin membuat resep.');return}
+  const noRec=products.filter(p=>!recipeOf(p.id));
+  const hasAny=products.length>0;
+  const pickOpts=(noRec.length?noRec:products).map(p=>
+    `<option value="${esc(String(p.id))}">${esc(p.name)} (${money(p.price)})${recipeOf(p.id)?' — sudah ada resep (edit)':''}</option>`
+  ).join('');
+  const canCreateMenu=window.canPerm('menu','create');
+  const newProdFields=`<div class="field-row">
+      <label class="field"><span>Nama produk baru</span><input class="input" id="bomNewName" maxlength="44" placeholder="Contoh: Nasi Goreng Spesial"></label>
+      <label class="field"><span>Kategori</span><select class="input" id="bomNewCat">${CATEGORIES.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></label>
+    </div>
+    <div class="field-row">
+      <label class="field"><span>Harga jual (Rp)</span><input class="input" id="bomNewPrice" type="number" min="0" step="500" placeholder="28000"></label>
+      <label class="field"><span>SKU (opsional)</span><input class="input" id="bomNewSku" maxlength="24" placeholder="Otomatis jika kosong"></label>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" data-action="close-modal">Batal</button>
+      <button type="button" class="btn btn-primary" data-action="recipe-new-create">Buat Produk &amp; Atur Resep →</button>
+    </div>`;
+  openModal(`<div class="modal-head"><span class="provider-mark" style="--pm:#a97c2c">＋</span><div><b>${hasAny?'Pilih Produk untuk Diatur Resepnya':'Buat Produk &amp; Resep Pertama'}</b><small>${hasAny?'Produk dari Menu &amp; produk sudah terhubung otomatis — tinggal pilih, tidak perlu ketik ulang':'Belum ada menu — buat produk pertama lalu langsung atur takaran bahan bakunya'}</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>
+    ${hasAny?`<div class="bom-new-sec">
+      <label class="field"><span>Pilih produk dari Menu &amp; produk</span>
+        <select class="input" id="bomNewPick">${pickOpts}</select>
+      </label>
+      <div class="modal-actions" style="margin-top:8px">
+        <button type="button" class="btn" data-action="close-modal">Batal</button>
+        <button type="button" class="btn btn-primary" data-action="recipe-new-open">Buka Studio Resep →</button>
+      </div>
+      ${canCreateMenu?`<details class="bom-new-more"><summary>＋ Produk belum ada di Menu? Buat produk baru di sini</summary><div style="margin-top:12px">${newProdFields}</div></details>`:''}
+    </div>`:(canCreateMenu?newProdFields:'<div class="modal-actions"><button type="button" class="btn" data-action="close-modal">Tutup</button></div>')}`);
+  const nm=document.getElementById('bomNewName');
+  if(!hasAny&&nm)nm.focus();
+}
+function recipeNewOpen(){
+  const pid=fieldVal('bomNewPick');
+  if(!pid){toast('Pilih produk terlebih dahulu.');return}
+  openRecipe(pid);
+}
+function recipeNewCreate(){
+  if(!window.canPerm('menu','create')){toast('Role Anda tidak punya izin menambah produk.');return}
+  const name=fieldVal('bomNewName');
+  const price=parseInt(fieldVal('bomNewPrice'),10)||0;
+  const cat=fieldVal('bomNewCat')||'Makanan';
+  const sku=fieldVal('bomNewSku').slice(0,24)||autoSkuFor(name);
+  if(!name){toast('Nama produk wajib diisi.');return}
+  const id='m'+Date.now();
+  products.push({id:id,name:name,sku:sku,price:Math.max(0,price),stock:20,sold:0,cat:cat,type:'',variants:[],available:true,image:''});
+  store.products=products;
+  if(!saveStore()){products.pop();toast('Gagal menyimpan produk baru.');return}
+  toast('Produk "'+name+'" dibuat — silakan tambahkan bahan baku & takarannya.');
+  openRecipe(id);
 }
 function recipeAdd(){
   const d=recipeDraft;if(!d)return;
-  try{readRecipeDraft()}catch(e){toast('Semua takaran harus angka lebih dari 0.');return}
-  const pick=fieldVal('bomPick');
-  if(!pick){toast('Pilih bahan atau sub-resep terlebih dahulu.');return}
-  const qty=numVal('bomQty',0.000001,1e6);
-  if(qty===null||isNaN(qty)||qty<=0){toast('Takaran harus angka lebih dari 0.');return}
-  const parts=String(pick).split(':');
-  const kind=parts[0],key=parts.slice(1).join(':');
-  if(kind==='sub'){
-    if(String(key)===String(d.pid)){toast('Produk tidak bisa menjadi sub-resep dirinya sendiri.');return}
-    if(d.items.some(it=>String(it.sub)===key)){toast('Sub-resep sudah ada di resep.');return}
-    if(!recipeOf(key)){toast('Sub-resep tersebut belum dibuat.');return}
-    d.items.push({sub:key,qty:qty});
-  }else{
-    if(d.items.some(it=>String(it.invId)===String(key))){toast('Bahan sudah ada di resep.');return}
-    const x=invById(key);if(!x){toast('Bahan tidak ditemukan.');return}
-    d.items.push({invId:String(key),qty:qty,u:String(x.unit||'')});
+  if(!window.canPerm('recipes','update')){toast('Role Anda tidak punya izin mengubah resep.');return}
+  if(!store.inventory.length){toast('Belum ada bahan di Persediaan — tambahkan bahan dulu.');return}
+  try{readRecipeDraft()}catch(e){}
+  const usedInv=d.items.filter(it=>it.invId).map(it=>String(it.invId));
+  const rawList=store.inventory.filter(x=>String(x.cat||'').toLowerCase()!=='kemasan');
+  const pool=rawList.length?rawList:store.inventory;
+  const next=pool.find(x=>usedInv.indexOf(String(x.id))<0)||pool[0];
+  const u=defaultRecipeUnit(next.unit);
+  const f=unitConvert(u,next.unit)||1;
+  const starterDisp=(unitKey(u)==='g'||unitKey(u)==='ml')?10:1;
+  d.items.push({invId:String(next.id),qty:roundQ(starterDisp*f),u:u,waste:0});
+  render('recipes',true);
+  const lastQty=document.querySelector('[data-bom-qty="'+(d.items.length-1)+'"]');
+  if(lastQty){lastQty.focus();lastQty.select()}
+}
+function recipeAddPack(){
+  const d=recipeDraft;if(!d)return;
+  if(!window.canPerm('recipes','update')){toast('Role Anda tidak punya izin mengubah resep.');return}
+  try{readRecipeDraft()}catch(e){}
+  const usedInv=d.items.filter(it=>it.invId).map(it=>String(it.invId));
+  const packList=store.inventory.filter(x=>String(x.cat||'').toLowerCase()==='kemasan');
+  const unusedPack=packList.find(x=>usedInv.indexOf(String(x.id))<0);
+  if(unusedPack){
+    const u=defaultRecipeUnit(unusedPack.unit);
+    const f=unitConvert(u,unusedPack.unit)||1;
+    d.items.push({invId:String(unusedPack.id),qty:roundQ(1*f),u:u,waste:0,kind:'pack'});
+    render('recipes',true);
+    const lastQty=document.querySelector('[data-bom-qty="'+(d.items.length-1)+'"]');
+    if(lastQty){lastQty.focus();lastQty.select()}
+    return;
   }
-  const m=modalEl&&modalEl.querySelector('.modal');if(m)m.innerHTML=recipeModalHtml();
+  /* belum ada item Kemasan (atau semua sudah terpakai) → buka form tambah kemasan baru lalu otomatis masuk ke resep */
+  openInvForm('new',{cat:'Kemasan',unit:'pcs',autoAddKind:'pack'});
+}
+function recipeAddSub(){
+  const d=recipeDraft;if(!d)return;
+  if(!window.canPerm('recipes','update')){toast('Role Anda tidak punya izin mengubah resep.');return}
+  try{readRecipeDraft()}catch(e){}
+  const usedSub=d.items.filter(it=>it.sub).map(it=>String(it.sub));
+  const cand=products.find(pp=>String(pp.id)!==String(d.pid)&&recipeOf(pp.id)&&usedSub.indexOf(String(pp.id))<0)
+    ||products.find(pp=>String(pp.id)!==String(d.pid)&&recipeOf(pp.id));
+  if(!cand){toast('Belum ada produk lain yang punya resep untuk dijadikan sub-resep.');return}
+  d.items.push({sub:String(cand.id),qty:1,waste:0});
+  render('recipes',true);
+  const lastQty=document.querySelector('[data-bom-qty="'+(d.items.length-1)+'"]');
+  if(lastQty){lastQty.focus();lastQty.select()}
+}
+function recipeToggleKind(i){
+  const d=recipeDraft;if(!d||!d.items[i]||d.items[i].sub)return;
+  try{readRecipeDraft()}catch(e){}
+  const m=recipeItemMetrics(d.items[i]);
+  d.items[i].kind=m.isPack?'raw':'pack';
+  render('recipes',true);
 }
 function recipeRemove(i){
   const d=recipeDraft;if(!d)return;
   try{readRecipeDraft()}catch(e){}
   d.items.splice(Number(i)||0,1);
-  const m=modalEl&&modalEl.querySelector('.modal');if(m)m.innerHTML=recipeModalHtml();
+  render('recipes',true);
+}
+function openRecipeDup(){
+  const d=recipeDraft;if(!d)return;
+  const curP=productById(d.pid);
+  const targets=products.filter(pp=>String(pp.id)!==String(d.pid));
+  if(!targets.length){toast('Tambahkan produk lain terlebih dahulu untuk menduplikat resep.');return}
+  const opts=targets.map(pp=>`<option value="${esc(String(pp.id))}">${esc(pp.name)}${recipeOf(pp.id)?' (sudah ada resep — akan ditimpa)':''}</option>`).join('');
+  openModal(`<div class="modal-head"><span class="provider-mark" style="--pm:#a97c2c">✽</span><div><b>Duplikat Resep</b><small>Salin komposisi ${curP?esc(curP.name):'produk ini'} ke produk lain</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>
+    <label class="field"><span>Pilih produk tujuan</span><select class="input" id="bomDupTarget">${opts}</select></label>
+    <div class="hint">Semua bahan baku, takaran, satuan, susut %, dan biaya overhead akan disalin ke produk tujuan lalu langsung dibuka di Studio Resep.</div>
+    <div class="modal-actions"><button class="btn" data-action="close-modal">Batal</button><button class="btn btn-primary" data-action="recipe-dup-apply">Duplikat &amp; Buka</button></div>`);
+}
+function applyRecipeDup(){
+  const d=recipeDraft;if(!d)return;
+  try{readRecipeDraft()}catch(e){toast('Pastikan semua takaran valid sebelum menduplikat.');return}
+  const targetPid=fieldVal('bomDupTarget');
+  const tp=productById(targetPid);
+  if(!tp){toast('Produk tujuan tidak ditemukan.');return}
+  const clonedItems=d.items.filter(it=>String(it.sub||'')!==String(targetPid)).map(it=>Object.assign({},it));
+  closeModal();
+  recipeStudioPid=String(targetPid);
+  recipeDraft={
+    pid:String(targetPid),
+    sku:String(tp.sku||autoSkuFor(tp.name)),
+    variantLabel:defaultVariantLabel(tp),
+    simVariant:'',
+    yield:d.yield,
+    yieldUnit:d.yieldUnit,
+    version:'v1.0',
+    active:true,
+    overhead:d.overhead,
+    notes:d.notes,
+    simPrice:null,
+    showQuick:false,
+    items:clonedItems
+  };
+  render('recipes',true);
+  toast('Komposisi diduplikat ke '+tp.name+' — klik Simpan Resep untuk menyimpan.');
+}
+function recipeApplySimPrice(){
+  const d=recipeDraft;if(!d)return;
+  if(!window.canPerm('menu','update')){toast('Role Anda tidak punya izin mengubah harga menu.');return}
+  const p=productById(d.pid);if(!p)return;
+  const nextP=Math.max(0,Math.round(Number(d.simPrice)||0));
+  p.price=nextP;
+  store.products=products;
+  if(!saveStore()){toast('Gagal menyimpan harga menu.');return}
+  d.simPrice=null;
+  refreshBomLive();
+  toast('Harga jual '+p.name+' diperbarui ke '+money(nextP)+'.');
 }
 /* ---------- Input cepat: banyak bahan + takaran sekaligus ----------
    Satu baris per bahan ("Beras Uji 0,15" atau "Ayam Uji 100 g"):
@@ -1900,33 +2903,36 @@ function matchInv(name){
   return null;
 }
 function recipeQuick(){
-  const d=recipeDraft;if(!d||!modalEl)return;
+  const d=recipeDraft;
+  const root=document.getElementById('bomStudio')||modalEl;
+  if(!d||!root)return;
   if(!window.canPerm('recipes','update')){toast('Role Anda tidak punya izin mengubah resep.');return}
   try{readRecipeDraft()}catch(e){toast('Semua takaran harus angka lebih dari 0.');return}
-  const ta=modalEl.querySelector('#bomQuick');
+  const ta=root.querySelector('#bomQuick');
   const lines=String(ta&&ta.value||'').split(/\r?\n/);
   const errs=[];const rest=[];let added=0,updated=0;
   lines.forEach(raw=>{
     const p=parseQuickLine(raw);
-    if(!p)return;                                  /* baris kosong — dibuang */
+    if(!p)return;
     if(p.err){errs.push(p.err);rest.push(raw);return}
     const hit=matchInv(p.name);
     if(!hit){errs.push('bahan "'+p.name+'" tidak ada di Persediaan');rest.push(raw);return}
     if(hit.ambig){errs.push('"'+p.name+'" tidak unik: '+hit.ambig.slice(0,3).join(', '));rest.push(raw);return}
     let qty=p.qty;
+    let dispU=p.unit||String(hit.unit||'');
     if(p.unit&&unitKey(p.unit)!==unitKey(hit.unit)){
       const f=unitConvert(p.unit,hit.unit);
       if(f===null){errs.push('satuan "'+p.unit+'" tidak sebanding dengan '+hit.unit+' ('+p.name+')');rest.push(raw);return}
       qty=roundQ(qty*f);
     }
     const ex=d.items.findIndex(it=>String(it.invId)===String(hit.id));
-    if(ex>=0){d.items[ex].qty=qty;updated++}      /* baris sudah ada → takaran diperbarui */
-    else{d.items.push({invId:String(hit.id),qty:qty,u:String(hit.unit||'')});added++}
+    if(ex>=0){d.items[ex].qty=qty;d.items[ex].u=dispU;updated++}
+    else{d.items.push({invId:String(hit.id),qty:qty,u:dispU,waste:0});added++}
   });
-  const m=modalEl&&modalEl.querySelector('.modal');if(m)m.innerHTML=recipeModalHtml();
-  const ta2=modalEl&&modalEl.querySelector('#bomQuick');
+  render('recipes',true);
+  const ta2=document.getElementById('bomQuick');
   if(ta2)ta2.value=rest.join('\n');
-  const msg=modalEl&&modalEl.querySelector('#bomQuickMsg');
+  const msg=document.getElementById('bomQuickMsg');
   const summary=(added||updated)
     ?added+' bahan ditambah'+(updated?', '+updated+' takaran diperbarui':'')+'.'
     :'Tidak ada baris yang masuk.';
@@ -1937,78 +2943,98 @@ function recipeQuick(){
 /* Simulasi kebutuhan bahan untuk N porsi (memakai yield batch yang sama
    dengan saat pesanan dibayar — takaran per batch ÷ porsi per batch). */
 function recipeSim(){
-  const d=recipeDraft;if(!d||!modalEl)return;
+  const d=recipeDraft;
+  const root=document.getElementById('bomStudio')||modalEl;
+  if(!d||!root)return;
   try{readRecipeDraft()}catch(e){toast('Semua takaran harus angka lebih dari 0.');return}
-  const el=modalEl.querySelector('#bomSimN');
+  const el=root.querySelector('#bomSimN');
   const n=parseAmount(el?el.value:'');
   if(!isFinite(n)||n<=0){toast('Jumlah porsi harus angka lebih dari 0.');return}
   const y=d.yield>0?d.yield:1;
   const mult=n/y;
-  const lines=bomUsage({items:d.items},mult,'');
-  const total=bomCost({items:d.items})*mult;
-  const out=modalEl.querySelector('#bomSimOut');
+  const lines=bomUsage({items:d.items},mult,d.simVariant||'');
+  const total=bomCost({items:d.items,overhead:d.overhead},d.simVariant||'')*mult;
+  const out=root.querySelector('#bomSimOut');
   if(!out)return;
-  out.innerHTML=lines.length
-    ?lines.map(u=>{const x=invById(u.invId);
-        return esc(fmtQty(u.qty)+' '+(x?x.unit:'')+' '+(x?x.name:'bahan hilang'))}).join(' · ')
-      +'<br><b>Biaya bahan '+fmtQty(n)+' porsi: '+money(Math.round(total))+' · HPP per porsi: '+money(Math.round(total/n))+'</b>'
-    :'<span class="status cancelled">Belum ada bahan pada resep ini.</span>';
+  if(!lines.length){out.innerHTML='<span class="status cancelled">Belum ada bahan pada resep ini.</span>';return}
+  const listHtml=lines.map(u=>{
+    const x=invById(u.invId);
+    const short=x&&(Number(x.stock)||0)<u.qty;
+    const alt=x?convLabel(u.qty,x.unit):'';
+    return '<span class="bom-sim-chip'+(short?' is-short':'')+'">'+esc(fmtQty(u.qty)+' '+(x?x.unit:'')+(alt?' '+alt:'')+' · '+(x?x.name:'bahan hilang'))+(short?' (stok kurang)':'')+'</span>';
+  }).join('');
+  out.innerHTML='<div class="bom-sim-chips">'+listHtml+'</div>'+
+    '<div class="bom-sim-tot">Total biaya '+fmtQty(n)+' '+esc((d.yieldUnit||'porsi').toLowerCase())+': <b>'+money(Math.round(total))+'</b> · HPP per '+esc((d.yieldUnit||'porsi').toLowerCase())+': <b>'+money(Math.round(total/n))+'</b></div>';
 }
 function saveRecipe(){
   const d=recipeDraft;if(!d)return;
   if(!window.canPerm('recipes','update')){toast('Role Anda tidak punya izin mengubah resep.');return}
-  /* baca ulang takaran, varian & jumlah porsi yang diedit pengguna */
   try{readRecipeDraft()}catch(e){toast('Semua takaran harus angka lebih dari 0.');return}
-  /* Baris di kotak INPUT CEPAT belum ditekan "Tambahkan semua baris"?
-     Commit dulu supaya tidak hilang diam-diam saat Simpan — dulu modal
-     menutup tanpa menyimpan apa pun dan baris tetap "Belum ada resep". */
-  const box0=modalEl&&modalEl.querySelector('#bomQuick');
+  const box0=document.getElementById('bomQuick');
   if(box0&&String(box0.value||'').trim())recipeQuick();
-  const box1=modalEl&&modalEl.querySelector('#bomQuick');
-  /* baris yang TETAP tertulis = ditolak (bahan tak dikenal / tanpa angka) */
+  const box1=document.getElementById('bomQuick');
   const leftLines=(box1?String(box1.value||''):'').split(/\r?\n/).filter(s=>s.trim());
   const i=store.recipes.findIndex(r=>String(r.productId)===String(d.pid));
   const prev=i>=0?Object.assign({},store.recipes[i],{items:(store.recipes[i].items||[]).slice()}):null;
   const beforeItems=prev?prev.items.slice():[];
   const yieldN=Number(d.yield)>0?Number(d.yield):1;
-  const rec={id:i>=0?store.recipes[i].id:rid('rc'),productId:d.pid,items:d.items};
+  const prevYield=recipeYield(prev);
+  const itemsChanged=beforeItems.length!==d.items.length||beforeItems.some((b,n)=>{
+    const a=d.items[n];
+    return !a||String(a.invId||a.sub||'')!==String(b.invId||b.sub||'')||Number(a.qty)!==Number(b.qty)||String(a.v||'')!==String(b.v||'')||Number(a.waste||0)!==Number(b.waste||0);
+  });
+  const yieldChanged=yieldN!==prevYield;
+  const nextVer=(prev&&(itemsChanged||yieldChanged))?bumpRecipeVersion(prev.version||'v1.0'):(d.version||'v1.0');
+  const cleanItems=d.items.map(it=>{
+    const o={qty:roundQ(it.qty)};
+    if(it.sub)o.sub=String(it.sub);else o.invId=String(it.invId||'');
+    if(it.u)o.u=String(it.u).slice(0,10);
+    if(it.v)o.v=String(it.v).slice(0,30);
+    if(Number(it.waste)>0)o.waste=Number(it.waste);
+    if(it.kind)o.kind=String(it.kind).slice(0,12);
+    return o;
+  });
+  const rec={
+    id:i>=0?store.recipes[i].id:rid('rc'),
+    productId:d.pid,
+    items:cleanItems,
+    version:nextVer,
+    active:d.active!==false
+  };
   if(yieldN>1)rec.yield=yieldN;
-  if(!d.items.length){
-    /* SEMUA baris ditolak → jangan tutup modal & jangan hapus resep:
-       baris masih ada di kotak dan pesan menyebut baris yang bermasalah */
+  if(d.yieldUnit&&d.yieldUnit!=='Porsi')rec.yieldUnit=d.yieldUnit;
+  if(d.sku)rec.sku=d.sku;
+  if(d.variantLabel)rec.variantLabel=d.variantLabel;
+  if(Number(d.overhead)>0)rec.overhead=Math.round(Number(d.overhead));
+  if(d.notes)rec.notes=d.notes;
+
+  if(!cleanItems.length){
     if(leftLines.length){
       toast('Tidak ada bahan yang masuk — '+leftLines.length+' baris ditolak: "'+leftLines[0].trim()+'" — periksa nama bahan di Persediaan.');
       return;
     }
     if(i>=0)store.recipes.splice(i,1);
-    /* resep BARU tanpa bahan: jangan tutup modal diam-diam — beri tahu user
-       bahwa belum ada yang bisa disimpan (dulu modal tertutup, baris tetap
-       "Belum ada resep" tanpa keterangan apa pun) */
-    else{toast('Belum ada bahan pada resep — isi kotak input cepat atau pilih bahan lalu klik Tambah.');return}
+    else{toast('Belum ada bahan pada resep — klik + Tambah Bahan Baku terlebih dahulu.');return}
   }else if(i>=0){
     store.recipes[i]=rec;
   }else{
     store.recipes.push(rec);
   }
-  /* riwayat resep: perubahan komposisi tidak menghapus transaksi lama */
-  const prevYield=recipeYield(prev);
-  const itemsChanged=beforeItems.length!==d.items.length||beforeItems.some((b,n)=>{
-    const a=d.items[n];
-    return !a||String(a.invId||a.sub||'')!==String(b.invId||b.sub||'')||Number(a.qty)!==Number(b.qty)||String(a.v||'')!==String(b.v||'');
-  });
-  const yieldChanged=yieldN!==prevYield;
+  /* sinkronkan SKU ke produk bila diubah */
+  const prod=productById(d.pid);
+  if(prod&&d.sku)prod.sku=d.sku;
+
   let logged=false;
-  if(!d.items.length&&i>=0&&prev){
-    /* resep dihapus: riwayat tetap menyimpan komposisi terakhir yang dihapus */
+  if(!cleanItems.length&&i>=0&&prev){
     if(!Array.isArray(store.recipeLog))store.recipeLog=[];
     store.recipeLog.push({id:rid('rl'),productId:d.pid,t:Date.now(),items:beforeItems.slice(),
       yield:prevYield,by:actorName(),note:'Menghapus resep'});
     if(store.recipeLog.length>500)store.recipeLog=store.recipeLog.slice(-500);
     logged=true;
-  }else if(d.items.length&&(itemsChanged||yieldChanged)){
+  }else if(cleanItems.length&&(itemsChanged||yieldChanged||!prev)){
     if(!Array.isArray(store.recipeLog))store.recipeLog=[];
-    store.recipeLog.push({id:rid('rl'),productId:d.pid,t:Date.now(),items:d.items.slice(),
-      yield:yieldN,by:actorName(),
+    store.recipeLog.push({id:rid('rl'),productId:d.pid,t:Date.now(),items:cleanItems.slice(),
+      yield:yieldN,version:nextVer,by:actorName(),
       note:!beforeItems.length?'Membuat resep baru'
         :(itemsChanged?'Mengubah komposisi resep':'Mengubah jumlah porsi per batch')});
     if(store.recipeLog.length>500)store.recipeLog=store.recipeLog.slice(-500);
@@ -2016,16 +3042,20 @@ function saveRecipe(){
   }
   if(!saveStore()){
     if(logged)store.recipeLog.pop();
-    /* pengembalian harus kembali ke keadaan sebelum: resep yang tadi dihapus harus
-       DISISIPKAN kembali di indeksnya (dulu ditimpa → resep tetangga hilang) */
-    if(!d.items.length&&i>=0&&prev)store.recipes.splice(i,0,prev);
+    if(!cleanItems.length&&i>=0&&prev)store.recipes.splice(i,0,prev);
     else if(prev&&i>=0)store.recipes[i]=prev;
     else if(i<0)store.recipes.pop();
     toast('Gagal menyimpan resep.');return;
   }
-  recipeDraft=null;closeModal();render('recipes',true);
-  const warn=leftLines.length?' · '+leftLines.length+' baris input cepat tidak ikut (tidak dikenali): "'+leftLines[0].trim()+'"':'';
-  toast(d.items.length?'Resep tersimpan · '+d.items.length+' baris · '+yieldN+' porsi per batch. Riwayat resep dicatat.'+warn:'Resep dihapus untuk produk ini.');
+  if(!cleanItems.length){
+    recipeStudioPid='';recipeDraft=null;
+  }else{
+    d.version=nextVer;
+    d.items=cleanItems.map(it=>Object.assign({},it));
+  }
+  render('recipes',true);
+  const warn=leftLines.length?' · '+leftLines.length+' baris input cepat tidak ikut: "'+leftLines[0].trim()+'"':'';
+  toast(cleanItems.length?'Resep tersimpan ('+nextVer+') · '+cleanItems.length+' bahan · HPP & stok aktif.'+warn:'Resep dihapus untuk produk ini.');
 }
 
 /* ---------- Pemotongan stok otomatis (BOM) saat pesanan dibayar ----------
@@ -2061,8 +3091,8 @@ function applyBom(order){
          sebagai catatan pada baris log supaya selisihnya tetap terlacak. */
       const before=Number(x.stock)||0;
       const take=Math.max(0,Math.min(u.qty,before));
-      const after=Math.round((before-take)*1000)/1000;
-      const lack=Math.round((u.qty-take)*1000)/1000;
+      const after=Math.round((before-take)*1e6)/1e6;
+      const lack=Math.round((u.qty-take)*1e6)/1e6;
       x.stock=after;
       if(take>0){
         pushStockLog(x.id,-take,'bom',order.id,x.cost,
@@ -2077,6 +3107,8 @@ function applyBom(order){
       }
       touched=true;
     });
+    const ovCost=(Number(r.overhead)||0)*portionsMult(r,qty);
+    if(ovCost>0){cogs+=ovCost;dcogs+=ovCost}
     /* Snapshot per baris: laporan per produk memakai angka transaksi ini,
        bukan resep aktif — perubahan harga/resep berikutnya tidak mengubahnya. */
     d.cogs=Math.round(dcogs*100)/100;
@@ -2114,7 +3146,7 @@ function restockOrder(o){
   lines.forEach(l=>{
     const x=invById(l.invId);if(!x)return;
     const add=Number(l.qty)||0;if(add<=0)return;
-    x.stock=Math.round(((Number(x.stock)||0)+add)*1000)/1000;
+    x.stock=Math.round(((Number(x.stock)||0)+add)*1e6)/1e6;
     pushStockLog(x.id,add,'restock',String(o.id)+' batal',x.cost,{note:'Pembatalan pesanan'});
     touched=true;
   });
@@ -3619,21 +4651,21 @@ const firstNameOf=(fallback)=>{const parts=(store.ownerName||'').trim().split(/\
 function brandLabel(){const b=(store.brandName||'').trim();return (store.restaurantName||'').trim()||b||'rasa'}
 function greeting(){const h=new Date().getHours();const part=h<11?'pagi':(h<15?'siang':(h<18?'sore':'malam'));return 'Selamat '+part+', '+firstNameOf()+' 👋'}
 
+const RASA_MARK_SVG='<svg class="rasa-mark-svg" viewBox="0 0 256 256" width="22" height="22" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M47 32 H139 A56 56 0 0 1 149 143.1 L195.7 224 H147.7 L101 143.1 H79 V224 H35 V44 A12 12 0 0 1 47 32 Z M79 72 V108 H135 A18 18 0 0 0 135 72 Z"/><circle cx="199" cy="54" r="22" fill="currentColor" opacity="0.72"/></svg>';
 function applyBrand(){
   const label=brandLabel();
   const markEl=document.querySelector('.brand-mark');
-  const letter=(label.match(/[A-Za-z0-9]/)||['r'])[0].toLowerCase()+'.';
   const markSrc=(store.avatar||'');
   if(markEl){
     if(markSrc){markEl.innerHTML='<img src="'+markSrc+'" alt="Logo">';markEl.title='Logo '+label}
-    else{markEl.textContent=letter;markEl.title='Logo '+label}
+    else{markEl.innerHTML=RASA_MARK_SVG;markEl.title='Logo '+label}
   }
   const brandEl=document.querySelector('.brand-name');
   if(brandEl){brandEl.innerHTML=esc(label)+'<span class="brand-sub">RESTAURANT OS</span>';brandEl.title=label}
   document.title=label+' — Restaurant OS';
   const pv=document.getElementById('brandPreviewText');if(pv)pv.textContent=label;
   const bpm=document.getElementById('brandPreviewMark');
-  if(bpm){if(markSrc){bpm.innerHTML='<img src="'+markSrc+'" alt="Logo">'}else{bpm.textContent=letter}}}
+  if(bpm){if(markSrc){bpm.innerHTML='<img src="'+markSrc+'" alt="Logo">'}else{bpm.innerHTML=RASA_MARK_SVG}}}
 
 function applyIdentity(){
   applyTheme();
@@ -5023,7 +6055,9 @@ const ACTION_PERM={
   'clear-res-history':['reservations','delete'],'confirm-clear-res-history':['reservations','delete'],'acc-clear-table:':['clear-table','update'],
   'add-menu':['menu','create'],'save-menu:':['menu','update'],'edit-menu:':['menu','update'],'delete-menu:':['menu','delete'],
   'add-variant:':['orders|antar','update'],'pick-variant:':['orders|antar','update'],'remove-menu-image':['menu','update'],
-  'start-prep:':['orders','update'],'mark-ready:':['orders','update'],'cancel-order:':['orders','update'],'confirm-cancel-order:':['orders','update'],
+  'start-prep:':['orders','update'],'mark-ready:':['orders','update'],'kds-recipe:':['recipes','read'],
+  'kds-start-close:':['orders','update'],'kds-ready-close:':['orders','update'],
+  'cancel-order:':['orders','update'],'confirm-cancel-order:':['orders','update'],
   'deliver-start:':['orders|antar','update'],'serve-order:':['orders|antar','update'],'deliver-done:':['orders|antar','update'],'start-prep':['orders','update'],
   'clear-orders':['orders','delete'],'confirm-clear-orders':['orders','delete'],
   'inv-add':['inventory','create'],'inv-edit:':['inventory','update'],'inv-adjust:':['inventory','update'],'save-inv:':['inventory','update'],'save-inv:new':['inventory','create'],'save-adjust:':['inventory','update'],'inv-del:':['inventory','delete'],'inv-del-confirm:':['inventory','delete'],
@@ -5037,7 +6071,13 @@ const ACTION_PERM={
   'sup-del:':['procurement','delete'],'sup-del-confirm:':['procurement','delete'],
   'rep-type:':['reports','read'],'rep-period:':['reports','read'],'rep-drill:':['reports','read'],
   'rep-reset':['reports','read'],'rep-export':['reports','export'],
-  'recipe-add':['recipes','update'],'recipe-quick':['recipes','update'],'recipe-edit:':['recipes','update'],'recipe-save':['recipes','update'],'recipe-remove:':['recipes','delete'],
+  'recipe-new':['recipes','update'],'recipe-new-open':['recipes','update'],'recipe-new-create':['recipes','update'],
+  'recipe-add':['recipes','update'],'recipe-add-pack':['recipes','update'],'recipe-add-sub':['recipes','update'],'recipe-quick':['recipes','update'],
+  'recipe-edit:':['recipes','read'],'recipe-save':['recipes','update'],'recipe-remove:':['recipes','update'],
+  'recipe-dup':['recipes','update'],'recipe-dup-apply':['recipes','update'],'recipe-toggle-active':['recipes','update'],
+  'recipe-toggle-quick':['recipes','update'],'recipe-toggle-kind:':['recipes','update'],
+  'recipe-apply-price':['menu','update'],'recipe-back':['recipes','read'],'recipe-filter:':['recipes','read'],
+  'menu-bom-add':['recipes','update'],'menu-bom-remove:':['recipes','update'],'menu-open-studio:':['recipes','read'],
   'journal-add':['accounting','create'],'journal-save':['accounting','create'],'journal-line-add':['accounting','create'],'export-journal':['accounting','export'],
   'staff-toggle:':['staff','update'],'staff-del:':['staff','delete'],'staff-del-confirm:':['staff','delete'],'staff-perms:':['permissions','update'],
   'staff-add':['staff','create'],'staff-add-save':['staff','create'],'staff-edit:':['staff','update'],'staff-edit-save:':['staff','update'],
@@ -5062,7 +6102,7 @@ function actionAllowed(action){
 let toastTimer;function toast(msg){const el=document.getElementById('toast');el.textContent=msg;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2600)}
 document.addEventListener('click',e=>{
   const nav=e.target.closest('[data-page]');
-  if(nav){closeModal();render(nav.dataset.page);return}
+  if(nav){if(nav.dataset.page==='recipes'){recipeStudioPid='';recipeDraft=null}closeModal();render(nav.dataset.page);return}
   const filter=e.target.closest('[data-filter]');
   if(filter){document.querySelectorAll('.filter-chip').forEach(x=>x.classList.remove('selected'));filter.classList.add('selected');let subset=filter.dataset.filter==='Semua'?orders:orders.filter(o=>o.status===filter.dataset.filter);const tbody=document.querySelector('.orders-panel tbody');if(tbody)tbody.innerHTML=tableRows(subset);return}
   const mcat=e.target.closest('[data-menucat]');
@@ -5118,6 +6158,9 @@ document.addEventListener('click',e=>{
   if(action.startsWith('confirm-cancel-order:')){cancelOrder(arg);return}
   if(action.startsWith('start-prep:')){advanceOrder(arg,'preparing','Diproses');return}
   if(action.startsWith('mark-ready:')){advanceOrder(arg,'ready','Siap');return}
+  if(action.startsWith('kds-recipe:')){openKitchenRecipe(arg);return}
+  if(action.startsWith('kds-start-close:')){closeModal();advanceOrder(arg,'preparing','Diproses');return}
+  if(action.startsWith('kds-ready-close:')){closeModal();advanceOrder(arg,'ready','Siap');return}
   if(action.startsWith('deliver-start:')){
     if(!(window.canPerm('orders','update')||window.canPerm('antar','update'))){toast('Role Anda tidak punya izin mengubah pesanan.');return}
     advanceOrder(arg,'delivering','Diantar');return}
@@ -5195,12 +6238,28 @@ document.addEventListener('click',e=>{
   if(action.startsWith('sup-order:')){openSupOrder(arg);return}
   if(action.startsWith('sup-del:')){askDeleteSup(arg);return}
   if(action.startsWith('sup-del-confirm:')){deleteSup(arg);return}
+  if(action==='recipe-new'){openRecipeNew();return}
+  if(action==='recipe-new-open'){recipeNewOpen();return}
+  if(action==='recipe-new-create'){recipeNewCreate();return}
   if(action.startsWith('recipe-edit:')){openRecipe(arg);return}
+  if(action==='recipe-back'){recipeStudioPid='';recipeDraft=null;render('recipes');return}
+  if(action.startsWith('recipe-filter:')){recipeListFilter=arg||'all';render('recipes',true);return}
   if(action==='recipe-add'){recipeAdd();return}
+  if(action==='recipe-add-pack'){recipeAddPack();return}
+  if(action==='recipe-add-sub'){recipeAddSub();return}
   if(action.startsWith('recipe-remove:')){recipeRemove(arg);return}
+  if(action.startsWith('recipe-toggle-kind:')){recipeToggleKind(arg);return}
+  if(action==='recipe-toggle-active'){if(recipeDraft){recipeDraft.active=!recipeDraft.active;render('recipes',true)}return}
+  if(action==='recipe-toggle-quick'){if(recipeDraft){recipeDraft.showQuick=!recipeDraft.showQuick;render('recipes',true)}return}
+  if(action==='recipe-dup'){openRecipeDup();return}
+  if(action==='recipe-dup-apply'){applyRecipeDup();return}
+  if(action==='recipe-apply-price'){recipeApplySimPrice();return}
   if(action==='recipe-sim'){recipeSim();return}
   if(action==='recipe-quick'){recipeQuick();return}
   if(action==='recipe-save'){saveRecipe();return}
+  if(action==='menu-bom-add'){menuBomAdd();return}
+  if(action.startsWith('menu-bom-remove:')){menuBomRemove(arg);return}
+  if(action.startsWith('menu-open-studio:')){closeModal();openRecipe(arg);return}
   if(action==='journal-add'){openJournalEntry();return}
   if(action==='fin-clear'){finFilter={from:'',to:'',cat:'',method:''};render('finance',true);toast('Filter jurnal direset.');return}
   /* --- Laporan (Blok H) --- */
@@ -5227,6 +6286,54 @@ document.addEventListener('click',e=>{
 /* Perubahan pengaturan disimpan otomatis saat diketik */
 document.addEventListener('input',e=>{
   const id=e.target.id;
+  /* --- Resep & BOM Studio: update HPP & margin real-time saat mengetik --- */
+  if(e.target.hasAttribute&&(e.target.hasAttribute('data-bom-qty')||e.target.hasAttribute('data-bom-waste'))){
+    const idx=parseInt(e.target.getAttribute('data-bom-qty')??e.target.getAttribute('data-bom-waste'),10);
+    if(isFinite(idx))bomSyncRow(idx);
+    return;
+  }
+  if(id==='bomYield'){
+    if(recipeDraft){
+      const n=parseInt(String(e.target.value||'').replace(/\D/g,''),10);
+      recipeDraft.yield=(isFinite(n)&&n>=1&&n<=1000)?n:1;
+      refreshBomLive();
+    }
+    return;
+  }
+  if(id==='bomOverhead'){
+    if(recipeDraft){
+      const n=parseAmount(e.target.value);
+      recipeDraft.overhead=(isFinite(n)&&n>=0)?Math.round(n):0;
+      refreshBomLive();
+    }
+    return;
+  }
+  if(id==='bomSimPrice'){
+    if(recipeDraft){
+      const n=parseInt(String(e.target.value||'').replace(/[^\d]/g,''),10);
+      recipeDraft.simPrice=(isFinite(n)&&n>=0)?n:0;
+      refreshBomLive();
+    }
+    return;
+  }
+  if(id==='bomSku'){if(recipeDraft)recipeDraft.sku=String(e.target.value||'').trim().slice(0,32);return}
+  if(id==='bomVariantLabel'){
+    if(recipeDraft){
+      recipeDraft.variantLabel=String(e.target.value||'').trim().slice(0,40);
+      const tVar=document.querySelector('.bom-title-var');
+      if(tVar)tVar.textContent=recipeDraft.variantLabel?'('+recipeDraft.variantLabel+')':'';
+    }
+    return;
+  }
+  if(id==='bomNotes'){if(recipeDraft)recipeDraft.notes=String(e.target.value||'').slice(0,300);return}
+  if(id==='recipeSearch'){recipeListQuery=e.target.value;render('recipes',true);const el=document.getElementById('recipeSearch');if(el){el.focus();try{el.setSelectionRange(el.value.length,el.value.length)}catch(_){}}return}
+  /* --- Modal Menu: live HPP & margin saat isi bahan baku / harga jual --- */
+  if(e.target.hasAttribute&&(e.target.hasAttribute('data-mbom-qty')||e.target.hasAttribute('data-mbom-waste'))){
+    const idx=parseInt(e.target.getAttribute('data-mbom-qty')??e.target.getAttribute('data-mbom-waste'),10);
+    if(isFinite(idx))menuBomSyncRow(idx);
+    return;
+  }
+  if(id==='mfPrice'){refreshMenuBomLive();return}
   /* --- penyesuaian stok: pratinjau stok akhir & pencarian riwayat --- */
   if(id==='adjQty'){adjQtyChanged();return}
   if(id==='invLogSearch'){invLogQuery=e.target.value;filterInvLogDom();return}
@@ -5299,6 +6406,28 @@ function clearMenuSearch(){
   if(el)el.focus();
 }
 document.addEventListener('change',e=>{
+  if(e.target.id==='bomSwitchProd'){openRecipe(e.target.value);return}
+  if(e.target.id==='bomSimVar'){
+    if(recipeDraft){
+      recipeDraft.simVariant=String(e.target.value||'');
+      recipeDraft.simPrice=null;
+      const p=productById(recipeDraft.pid);
+      const prIn=document.getElementById('bomSimPrice');
+      if(prIn&&p)prIn.value=String(activeDraftPrice(recipeDraft,p));
+      refreshBomLive();
+    }
+    return;
+  }
+  if(e.target.id==='bomYieldUnit'){if(recipeDraft){recipeDraft.yieldUnit=String(e.target.value||'Porsi');render('recipes',true)}return}
+  if(e.target.hasAttribute&&e.target.hasAttribute('data-bom-inv')){bomRowInvChanged(parseInt(e.target.getAttribute('data-bom-inv'),10));return}
+  if(e.target.hasAttribute&&e.target.hasAttribute('data-bom-sub')){bomRowSubChanged(parseInt(e.target.getAttribute('data-bom-sub'),10));return}
+  if(e.target.hasAttribute&&(e.target.hasAttribute('data-bom-unit')||e.target.hasAttribute('data-bom-var'))){
+    const idx=parseInt(e.target.getAttribute('data-bom-unit')??e.target.getAttribute('data-bom-var'),10);
+    if(isFinite(idx))bomSyncRow(idx);
+    return;
+  }
+  if(e.target.hasAttribute&&e.target.hasAttribute('data-mbom-inv')){menuBomInvChanged(parseInt(e.target.getAttribute('data-mbom-inv'),10));return}
+  if(e.target.hasAttribute&&e.target.hasAttribute('data-mbom-unit')){menuBomSyncRow(parseInt(e.target.getAttribute('data-mbom-unit'),10));return}
   if(e.target.id==='adjMode'){adjModeChanged();return}
   if(e.target.id==='invUnit'){invUnitChanged();return}
   if(e.target.id==='finFrom'){finFilter.from=e.target.value;render('finance',true);return}
@@ -5345,6 +6474,8 @@ if(sidebarBackdrop)sidebarBackdrop.addEventListener('click',closeSidebar);
 })();
 render(pageFromHash());   /* dukung buka langsung lewat tautan, izin dicek roles.js */
 window.RASA.appReady=true;
+window.RASA.orderRecipeData=kitchenOrderRecipeData;
+window.RASA.openKitchenRecipe=openKitchenRecipe;
 startKdsTimer();
 startLiveCountdown();
 tickLiveCountdown();

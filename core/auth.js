@@ -28,7 +28,7 @@ window.RasaAuth = (function () {
     return `
     <div class="gate-backdrop" id="authGate" hidden>
       <div class="gate-card" role="dialog" aria-modal="true" aria-label="Masuk ke RASA">
-        <div class="gate-brand"><span class="brand-mark">r.</span><span class="brand-name">rasa<span class="brand-sub">RESTAURANT OS</span></span></div>
+        <div class="gate-brand"><span class="brand-mark" aria-hidden="true"><svg class="rasa-mark-svg" viewBox="0 0 256 256" width="22" height="22"><path fill="currentColor" fill-rule="evenodd" d="M47 32 H139 A56 56 0 0 1 149 143.1 L195.7 224 H147.7 L101 143.1 H79 V224 H35 V44 A12 12 0 0 1 47 32 Z M79 72 V108 H135 A18 18 0 0 0 135 72 Z"/><circle cx="199" cy="54" r="22" fill="currentColor" opacity="0.72"/></svg></span><span class="brand-name">rasa<span class="brand-sub">RESTAURANT OS</span></span></div>
         <div id="gateBody"></div>
         <div class="gate-foot">
           <button type="button" class="link-btn" data-gate="local">Lanjutkan mode lokal tanpa akun</button>

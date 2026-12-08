@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#f6f0e6" />
+  <link rel="icon" type="image/svg+xml" href="assets/rasa-favicon.svg" />
   <title>RASA — Restaurant OS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,51 +14,76 @@
 <body>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#overview" data-page="overview"><span class="brand-mark">r.</span><span class="brand-name">rasa<span class="brand-sub">RESTAURANT OS</span></span></a>
-      <div class="branch" data-action="open-maps" title="Buka lokasi cabang di Google Maps"><span class="branch-icon">⌂</span><span><b>Rasa & Rona</b><small>Jakarta Selatan</small></span><span class="branch-status is-open" id="branchStatus">BUKA</span><span class="chevron">⌄</span></div>
+      <a class="brand" href="#overview" data-page="overview">
+        <span class="brand-mark" aria-hidden="true"><svg class="rasa-mark-svg" viewBox="0 0 256 256" width="22" height="22"><path fill="currentColor" fill-rule="evenodd" d="M47 32 H139 A56 56 0 0 1 149 143.1 L195.7 224 H147.7 L101 143.1 H79 V224 H35 V44 A12 12 0 0 1 47 32 Z M79 72 V108 H135 A18 18 0 0 0 135 72 Z"/><circle cx="199" cy="54" r="22" fill="currentColor" opacity="0.72"/></svg></span>
+        <span class="brand-name">rasa<span class="brand-sub">RESTAURANT OS</span></span>
+      </a>
+      <div class="branch" data-action="open-maps" title="Buka lokasi cabang di Google Maps">
+        <span class="branch-icon" aria-hidden="true"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M12 21s-6-5.4-6-10a6 6 0 1 1 12 0c0 4.6-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg></span>
+        <span><b>Rasa &amp; Rona</b><small>Jakarta Selatan</small></span>
+        <span class="branch-status is-open" id="branchStatus">BUKA</span>
+        <span class="chevron" aria-hidden="true"><svg class="ui-ico sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span>
+      </div>
       <div class="nav-label">WORKSPACE</div>
       <nav class="nav-list">
-        <button class="nav-item active" data-page="overview"><span>◫</span> Ringkasan</button>
+        <button class="nav-item active" data-page="overview"><span><svg class="ui-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span> Ringkasan</button>
       </nav>
       <div class="nav-label nav-spaced">KASIR</div>
       <nav class="nav-list">
-        <button class="nav-item" data-page="orders"><span>▤</span> Pesanan <i class="nav-count">8</i></button>
-        <button class="nav-item" data-page="reservations"><span>▦</span> Reservasi</button>
-        <button class="nav-item" data-page="menu"><span>☷</span> Menu & produk</button>
+        <button class="nav-item" data-page="orders"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-3-2-2 2-2-2-2 2-2-2-3 2V4a1 1 0 0 1 1-1z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span> Pesanan <i class="nav-count">8</i></button>
+        <button class="nav-item" data-page="reservations"><span><svg class="ui-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span> Reservasi</button>
+        <button class="nav-item" data-page="menu"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M3 15h18M5 15a7 7 0 0 1 14 0M12 8V5M9 19h6"/></svg></span> Menu &amp; produk</button>
       </nav>
       <div class="nav-label nav-spaced">KITCHEN</div>
       <nav class="nav-list">
-        <button class="nav-item" data-page="kitchen"><span>♨</span> Dapur / KDS <i class="live-dot"></i></button>
+        <button class="nav-item" data-page="kitchen"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M12 3c2.5 3 5 5.6 5 9a5 5 0 1 1-10 0c0-3.4 2.5-6 5-9z"/><path d="M12 17a2 2 0 0 0 2-2c0-1.2-1-2.3-2-3.5-1 1.2-2 2.3-2 3.5a2 2 0 0 0 2 2z"/></svg></span> Dapur / KDS <i class="live-dot"></i></button>
       </nav>
       <div class="nav-label nav-spaced">PELAYAN</div>
       <nav class="nav-list">
-        <button class="nav-item" data-page="pelayan"><span>&#9635;</span> Antar Ke Meja <i class="nav-count pelayan-count">0</i></button>
-        <button class="nav-item" data-page="pelayan-meja"><span>⌂</span> Kosongkan Meja</button>
+        <button class="nav-item" data-page="pelayan"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M3 16h18"/><path d="M5 16a7 7 0 0 1 14 0"/><path d="M12 9V7"/><path d="M7 20h10"/></svg></span> Antar Ke Meja <i class="nav-count pelayan-count">0</i></button>
+        <button class="nav-item" data-page="pelayan-meja"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M4 10h16M6 10v9M18 10v9M9 6h6l1 4H8l1-4z"/></svg></span> Kosongkan Meja</button>
       </nav>
       <div class="nav-label nav-spaced">OPERASIONAL</div>
       <nav class="nav-list">
-        <button class="nav-item" data-page="inventory"><span>▧</span> Persediaan</button>
-        <button class="nav-item" data-page="recipes"><span>✽</span> Resep / BOM</button>
-        <button class="nav-item" data-page="procurement"><span>⇄</span> Pengadaan</button>
-        <button class="nav-item" data-page="finance"><span>⌁</span> Keuangan</button>
-        <button class="nav-item" data-page="reports"><span>▥</span> Laporan</button>
-        <button class="nav-item" data-page="alerts"><span>🔔</span> Alert Center</button>
-        <button class="nav-item" data-page="audit"><span>⛨</span> Audit log</button>
-        <button class="nav-item" data-page="settings"><span>⚙</span> Pengaturan</button>
+        <button class="nav-item" data-page="inventory"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></span> Persediaan</button>
+        <button class="nav-item" data-page="recipes"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h6M9 11h6"/></svg></span> Resep / BOM</button>
+        <button class="nav-item" data-page="procurement"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M16 3h4v4M20 3l-6 6M8 21H4v-4M4 21l6-6M4 7l6 6M20 17l-6-6"/></svg></span> Pengadaan</button>
+        <button class="nav-item" data-page="finance"><span><svg class="ui-ico" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/></svg></span> Keuangan</button>
+        <button class="nav-item" data-page="reports"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M4 20h16"/><rect x="6" y="12" width="3" height="8" rx="1"/><rect x="11" y="8" width="3" height="12" rx="1"/><rect x="16" y="4" width="3" height="16" rx="1"/></svg></span> Laporan</button>
+        <button class="nav-item" data-page="alerts"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span> Alert Center</button>
+        <button class="nav-item" data-page="audit"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg></span> Audit log</button>
+        <button class="nav-item" data-page="settings"><span><svg class="ui-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span> Pengaturan</button>
       </nav>
-      <div class="sidebar-bottom"><div class="help-card"><span class="help-icon">✳</span><b>Butuh bantuan?</b><small>Tim kami siap membantu.</small><button>Hubungi support <span>↗</span></button></div><div class="profile" data-page="settings" title="Buka pengaturan profil"><div class="avatar">RA</div><span><b>Raka Adinata</b><small>Owner</small></span><span class="more">•••</span></div></div>
+      <div class="sidebar-bottom">
+        <div class="help-card">
+          <span class="help-icon" aria-hidden="true"><svg class="ui-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><circle cx="12" cy="17" r=".8" fill="currentColor" stroke="none"/></svg></span>
+          <b>Butuh bantuan?</b><small>Tim kami siap membantu.</small>
+          <button>Hubungi support <span aria-hidden="true">↗</span></button>
+        </div>
+        <div class="profile" data-page="settings" title="Buka pengaturan profil"><div class="avatar">RA</div><span><b>Raka Adinata</b><small>Owner</small></span><span class="more">•••</span></div>
+      </div>
     </aside>
     <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
     <main class="main">
-      <header class="topbar"><button class="mobile-menu" id="menuToggle" aria-label="Buka menu navigasi">☰</button><div class="breadcrumb">Workspace <span>/</span> <b id="crumb">Ringkasan</b></div><div class="top-actions"><span class="sync-pill" id="syncStatus" hidden></span><button class="open-status" type="button" id="openStatus" data-action="toggle-open" aria-pressed="true"><i></i><span class="os-name" id="osName">Restoran</span><span class="os-sep">·</span><b class="os-state" id="osState">BUKA</b></button><button class="icon-btn" type="button" data-action="global-search" aria-label="Cari (Ctrl+K)">⌕</button><button class="icon-btn notification" type="button" data-action="open-alerts" aria-label="Notifikasi & peringatan"><span class="bell">🔔</span><i></i></button><div class="top-avatar" data-page="settings" title="Pengaturan profil" role="button" tabindex="0">RA</div></div></header>
+      <header class="topbar">
+        <button class="mobile-menu" id="menuToggle" aria-label="Buka menu navigasi"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+        <div class="breadcrumb">Workspace <span>/</span> <b id="crumb">Ringkasan</b></div>
+        <div class="top-actions">
+          <span class="sync-pill" id="syncStatus" hidden></span>
+          <button class="open-status" type="button" id="openStatus" data-action="toggle-open" aria-pressed="true"><i></i><span class="os-name" id="osName">Restoran</span><span class="os-sep">·</span><b class="os-state" id="osState">BUKA</b></button>
+          <button class="icon-btn" type="button" data-action="global-search" aria-label="Cari (Ctrl+K)" title="Cari cepat (Ctrl+K)"><svg class="ui-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
+          <button class="icon-btn notification" type="button" data-action="open-alerts" aria-label="Notifikasi &amp; peringatan" title="Notifikasi"><span class="bell"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span><i></i></button>
+          <div class="top-avatar" data-page="settings" title="Pengaturan profil" role="button" tabindex="0">RA</div>
+        </div>
+      </header>
       <section class="page-content" id="pageContent"></section>
     </main>
     <nav class="tabbar" id="tabbar" aria-label="Navigasi cepat">
-      <button class="nav-item" data-page="overview"><span>◫</span><em>Ringkasan</em></button>
-      <button class="nav-item" data-page="orders"><span>▤</span><em>Pesanan</em></button>
-      <button class="nav-item" data-page="kitchen"><span>♨</span><em>Dapur</em></button>
-      <button class="nav-item" data-page="menu"><span>☷</span><em>Menu</em></button>
-      <button class="nav-item tab-more" data-action="open-sidebar"><span>☰</span><em>Lainnya</em></button>
+      <button class="nav-item" data-page="overview"><span><svg class="ui-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><em>Ringkasan</em></button>
+      <button class="nav-item" data-page="orders"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-3-2-2 2-2-2-2 2-2-2-3 2V4a1 1 0 0 1 1-1z"/><path d="M9 8h6M9 12h6"/></svg></span><em>Pesanan</em></button>
+      <button class="nav-item" data-page="kitchen"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M12 3c2.5 3 5 5.6 5 9a5 5 0 1 1-10 0c0-3.4 2.5-6 5-9z"/></svg></span><em>Dapur</em></button>
+      <button class="nav-item" data-page="menu"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M3 15h18M5 15a7 7 0 0 1 14 0M12 8V5"/></svg></span><em>Menu</em></button>
+      <button class="nav-item tab-more" data-action="open-sidebar"><span><svg class="ui-ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span><em>Lainnya</em></button>
     </nav>
   </div>
   <div class="toast" id="toast"></div>

@@ -65,6 +65,13 @@ function validateValue(key, v) {
       if (!isId(r.id)) return 'id resep tidak valid';
       if (!isId(r.productId)) return 'id produk tidak valid';
       if (r.yield != null && !isNum(r.yield, 1, 1000)) return 'jumlah porsi tidak valid';
+      if (r.yieldUnit != null && !isStr(String(r.yieldUnit), 16)) return 'satuan hasil jadi tidak valid';
+      if (r.sku != null && !isStr(String(r.sku), 32)) return 'SKU tidak valid';
+      if (r.variantLabel != null && !isStr(String(r.variantLabel), 40)) return 'label varian tidak valid';
+      if (r.version != null && !isStr(String(r.version), 16)) return 'versi resep tidak valid';
+      if (r.active != null && typeof r.active !== 'boolean') return 'status aktif resep tidak valid';
+      if (r.overhead != null && !isNum(r.overhead, 0, 1e9)) return 'biaya overhead tidak valid';
+      if (r.notes != null && !isStr(String(r.notes), 300)) return 'catatan dapur terlalu panjang';
       if (!Array.isArray(r.items)) return 'daftar bahan tidak valid';
       if (r.items.length > 100) return 'maksimal 100 bahan per resep';
       for (const it of r.items) {
@@ -76,6 +83,8 @@ function validateValue(key, v) {
         if (!isNum(it.qty, 0.000001, 1e6)) return 'takaran harus angka lebih dari 0';
         if (it.u != null && !isStr(String(it.u), 10)) return 'satuan takaran tidak valid';
         if (it.v != null && !isStr(String(it.v), 30)) return 'varian tidak valid';
+        if (it.waste != null && !isNum(it.waste, 0, 99)) return 'susut harus antara 0 sampai 99%';
+        if (it.kind != null && !isStr(String(it.kind), 12)) return 'jenis bahan tidak valid';
       }
     }
     return null;
