@@ -53,8 +53,11 @@ window.RasaInsights = (function () {
         actionLabel: 'Kelola persediaan'
       });
     });
+    /* stok produk: bila app.js sudah memuat hitungan resep (stok otomatis),
+       pakai angka itu — snapshot `p.stock` hanya cadangan produk tanpa resep */
+    const stockOf = p => (window.RasaProductStock ? window.RasaProductStock(p) : (Number(p.stock) || 0));
     (s.products || []).forEach(p => {
-      if (p.available !== false && (Number(p.stock) || 0) > 0) return;
+      if (p.available !== false && stockOf(p) > 0) return;
       out.push({
         id: 'soldout-' + p.id, level: 'warn', module: 'menu',
         title: (p.name || 'Produk') + ' tidak tersedia',
@@ -62,10 +65,10 @@ window.RasaInsights = (function () {
         actionLabel: 'Buka menu'
       });
     });
-    const lowMenu = (s.products || []).filter(p => p.available !== false && (Number(p.stock) || 0) > 0 && (Number(p.stock) || 0) <= 5);
+    const lowMenu = (s.products || []).filter(p => p.available !== false && stockOf(p) > 0 && stockOf(p) <= 5);
     lowMenu.forEach(p => out.push({
       id: 'menulow-' + p.id, level: 'info', module: 'menu',
-      title: 'Stok ' + p.name + ' tinggal ' + (Number(p.stock) || 0),
+      title: 'Stok ' + p.name + ' tinggal ' + stockOf(p),
       detail: 'Segera tambah stok porsi agar menu tidak kehabisan di jam sibuk.',
       actionLabel: 'Buka menu'
     }));

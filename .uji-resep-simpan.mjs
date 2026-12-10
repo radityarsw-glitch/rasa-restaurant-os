@@ -1,15 +1,13 @@
 /* Uji "Simpan resep" tidak pernah hilang diam-diam (Chrome headless).
-   Dulu: mengetik di kotak input cepat lalu langsung Simpan → modal tertutup
-   tanpa menyimpan, baris tetap "Belum ada resep".
+   Alur sekarang memakai baris "＋ Tambah Bahan Baku" di Studio Resep
+   (kotak input cepat sudah dihapus — lihat poin "Edit Resep").
    Skenario:
-   A. ketik di input cepat → langsung Simpan (tanpa tombol Tambah) → resep
-      TERSIMPAN + riwayat "Membuat resep baru" + baris tabel berubah.
+   A. tambah 2 baris bahan → Simpan → resep TERSIMPAN + riwayat
+      "Membuat resep baru" + baris tabel berubah.
    B. resep BARU tanpa bahan sama sekali → Simpan DITOLAK dengan pesan,
-      modal tetap terbuka (dulu tertutup diam-diam).
-   C1. campuran baris valid + baris ditolak → yang VALID tersimpan, toast
-      menyebut baris yang tidak ikut (tidak hilang diam-diam).
-   C2. SEMUA baris ditolak → tidak ada yang bisa disimpan → modal tetap
-      terbuka dengan pesan; setelah diperbaiki → tersimpan.
+      studio tetap terbuka (dulu tertutup diam-diam).
+   C. takaran tidak valid (0) → Simpan DITOLAK, studio tetap terbuka,
+      tidak ada resep tersimpan; setelah diperbaiki → tersimpan.
    D. resep ada, semua baris dihapus → Simpan = menghapus resep (jalur sah,
       tetap tercatat "Menghapus resep"). */
 import { execFileSync } from 'node:child_process';
@@ -88,6 +86,7 @@ function all(d,s){return Array.prototype.slice.call(d.querySelectorAll(s))}
 function toast(d){var t=q(d,'#toast');return t?(t.textContent||'').trim():''}
 function click(d,sel){var e=q(d,sel);if(!e)return false;e.click();return true}
 function setVal(el,v){if(!el)return false;el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));return true}
+function studio(d){return !!q(d,'#bomStudio')}
 function readStore(){try{return JSON.parse(f.contentWindow.localStorage.getItem('restaurant-os:v1'))}catch(e){return null}}
 function recOf(pid){var s=readStore();var a=(s&&s.recipes)||[];for(var i=0;i<a.length;i++){if(String(a[i].productId)===pid)return a[i]}return null}
 function logNotes(pid){var s=readStore();return ((s&&s.recipeLog)||[]).filter(function(x){return String(x.productId)===pid}).map(function(x){return x.note})}
@@ -95,113 +94,127 @@ function rowText(d,name){
   var rows=all(d,'tbody tr');
   for(var i=0;i<rows.length;i++){if((rows[i].textContent||'').indexOf(name)>=0)return (rows[i].textContent||'').replace(/\\s+/g,' ').trim()}
   return ''}
+/* tambah satu baris bahan, pilih satuan, lalu isi takarannya (baris ke-idx) */
+function addRow(d,idx,qty,unit){
+  if(!click(d,'[data-action="recipe-add"]'))return 'tombol + Tambah Bahan Baku tidak ada';
+  if(unit){
+    var us=q(d,'[data-bom-unit="'+idx+'"]');
+    if(!us)return 'pilih satuan baris '+idx+' tidak ada';
+    if(!setVal(us,unit))return 'memilih satuan baris '+idx+' gagal';
+  }
+  var el=q(d,'[data-bom-qty="'+idx+'"]');
+  if(!el)return 'baris takaran '+idx+' tidak muncul';
+  if(!setVal(el,qty))return 'mengisi takaran '+idx+' gagal';
+  return ''}
 var iv=setInterval(function(){
   n++;
   if(n>1500){done({error:'timeout di step '+step,step:step,R:R,n:n,toast:toast(document)});return}
   var d=null;try{d=f.contentDocument}catch(e){}
   if(!d)return;
 
-  /* A — ketik di input cepat, langsung Simpan (tanpa "Tambahkan semua baris") */
+  /* A — dua baris bahan, langsung Simpan */
   if(step===0){
     if(!click(d,'[data-action="recipe-edit:prod_a"]')){if(n>400){done({error:'tombol Buat resep prod_a tidak ada',n:n});}return}
     step=1;return;
   }
   if(step===1){
-    if(!q(d,'#bomQuick')){if(n>500){done({error:'modal prod_a tidak terbuka',n:n,toast:toast(d)});}return}
-    if(!setVal(q(d,'#bomQuick'),'Beras Uji 0,15\\nAyam Uji 0,1')){done({error:'isi kotak input cepat gagal',R:R});return}
-    if(!click(d,'.modal [data-action="recipe-save"]')){done({error:'tombol Simpan tidak ada',R:R});return}
+    if(!studio(d)){if(n>500){done({error:'studio resep prod_a tidak terbuka',n:n,toast:toast(d)});}return}
+    var e1=addRow(d,0,'0,15','kg');if(e1){done({error:e1,R:R});return}
+    var e2=addRow(d,1,'0,1','kg');if(e2){done({error:e2,R:R});return}
+    R.rowsA=all(d,'[data-bom-qty]').map(function(el){return el.value});
+    if(!click(d,'[data-action="recipe-save"]')){done({error:'tombol Simpan tidak ada',R:R});return}
     step=2;return;
   }
   if(step===2){
-    if(q(d,'#bomQuick')){if(n>700){R.tA=toast(d);done({error:'modal masih terbuka setelah Simpan (A)',R:R});}return}
     R.toastA=toast(d);
     var ra=recOf('prod_a');
     R.recA=ra?{n:(ra.items||[]).length,items:(ra.items||[]).map(function(x){return {invId:x.invId,qty:x.qty}})}:null;
     R.logA=logNotes('prod_a');
-    R.rowA=rowText(d,'Simpan A Uji');
-    if(!click(d,'[data-action="recipe-edit:prod_d"]')){done({error:'buka modal prod_d gagal',R:R});return}
+    /* Simpan sukses → studio otomatis kembali ke daftar (tanpa klik Kembali) */
     step=3;return;
   }
-
-  /* B — resep baru tanpa bahan: Simpan harus ditahan, modal tetap terbuka */
   if(step===3){
-    if(!q(d,'#bomQuick')){if(n>800){done({error:'modal prod_d tidak terbuka',R:R});}return}
-    if(!click(d,'.modal [data-action="recipe-save"]')){done({error:'tombol Simpan (B) tidak ada',R:R});return}
+    if(studio(d)){if(n>700){done({error:'studio belum kembali ke daftar setelah Simpan (A)',R:R});}return}
+    R.rowA=rowText(d,'Simpan A Uji');
+    if(!click(d,'[data-action="recipe-edit:prod_d"]')){done({error:'buka prod_d gagal',R:R});return}
     step=4;return;
   }
+
+  /* B — resep baru tanpa bahan: Simpan harus ditahan, studio tetap terbuka */
   if(step===4){
-    if(!q(d,'#bomQuick')){R.toastB=toast(d);done({error:'modal TERTUTUP diam-diam tanpa bahan (B) — bug lama masih ada',R:R});return}
-    R.toastB=toast(d);
-    R.recD_B=recOf('prod_d');          /* dipisah dari R.recD (nilai C2) */
-    R.rowD=rowText(d,'Simpan D Uji');
-    if(!click(d,'.modal [data-action="close-modal"]')){done({error:'tutup modal (B) gagal',R:R});return}
+    if(!studio(d)){if(n>800){done({error:'studio prod_d tidak terbuka',R:R});}return}
+    if(!click(d,'[data-action="recipe-save"]')){done({error:'tombol Simpan (B) tidak ada',R:R});return}
     step=5;return;
   }
-
-  /* C1 — campuran valid + ditolak: yang valid harus tersimpan */
   if(step===5){
-    if(q(d,'#bomQuick')){if(n>900){R.toastB2=toast(d);done({error:'modal (B) tidak tertutup',R:R});}return}
-    if(!click(d,'[data-action="recipe-edit:prod_b"]')){done({error:'buka modal prod_b gagal',R:R});return}
+    R.toastB=toast(d);
+    R.recD_B=recOf('prod_d');
+    R.openB=studio(d);
+    if(!click(d,'[data-action="recipe-back"]')){done({error:'kembali (B) gagal',R:R});return}
     step=6;return;
   }
   if(step===6){
-    if(!q(d,'#bomQuick')){if(n>1000){done({error:'modal prod_b tidak terbuka',R:R});}return}
-    if(!setVal(q(d,'#bomQuick'),'Beras Uji 0,2\\nTak Ada 5')){done({error:'isi kotak (C1) gagal',R:R});return}
-    if(!click(d,'.modal [data-action="recipe-save"]')){done({error:'tombol Simpan (C1) tidak ada',R:R});return}
+    if(studio(d)){if(n>950){done({error:'studio belum kembali ke daftar setelah Simpan (B)',R:R});}return}
+    R.rowD=rowText(d,'Simpan D Uji');
+    if(!click(d,'[data-action="recipe-edit:prod_b"]')){done({error:'buka prod_b gagal',R:R});return}
     step=7;return;
   }
+
+  /* C — takaran 0 (tidak valid): Simpan DITOLAK, studio tetap terbuka */
   if(step===7){
-    if(q(d,'#bomQuick')){if(n>1100){R.toastC1=toast(d);done({error:'modal tidak tertutup walau ada bahan valid (C1)',R:R});}return}
-    R.toastC1=toast(d);
-    var rb=recOf('prod_b');
-    R.recB=rb?{n:(rb.items||[]).length,items:(rb.items||[]).map(function(x){return {invId:x.invId,qty:x.qty}})}:null;
-    R.logB=logNotes('prod_b');
-    if(!click(d,'[data-action="recipe-edit:prod_d"]')){done({error:'buka modal prod_d (C2) gagal',R:R});return}
+    if(!studio(d)){if(n>1000){done({error:'studio prod_b tidak terbuka',R:R});}return}
+    var ec=addRow(d,0,'0','kg');if(ec){done({error:ec,R:R});return}
+    if(!click(d,'[data-action="recipe-save"]')){done({error:'tombol Simpan (C) tidak ada',R:R});return}
     step=8;return;
   }
-
-  /* C2 — SEMUA baris ditolak: modal & baris tetap ada, tidak ada yang tersimpan */
   if(step===8){
-    if(!q(d,'#bomQuick')){if(n>1200){done({error:'modal prod_d tidak terbuka',R:R});}return}
-    if(!setVal(q(d,'#bomQuick'),'Tak Ada 5')){done({error:'isi kotak (C2) gagal',R:R});return}
-    if(!click(d,'.modal [data-action="recipe-save"]')){done({error:'tombol Simpan (C2) tidak ada',R:R});return}
+    R.toastC=toast(d);
+    R.recB0=recOf('prod_b');
+    R.openC=studio(d);
+    if(!studio(d)){done({error:'studio TERTUTUP padahal takaran tidak valid (C)',R:R});return}
+    /* perbaiki takarannya → Simpan lagi harus berhasil */
+    if(!setVal(q(d,'[data-bom-qty="0"]'),'0,3')){done({error:'perbaiki takaran (C) gagal',R:R});return}
+    if(!click(d,'[data-action="recipe-save"]')){done({error:'tombol Simpan (Cb) tidak ada',R:R});return}
     step=9;return;
   }
   if(step===9){
-    if(!q(d,'#bomQuick')){R.toastC2=toast(d);done({error:'modal TERTUTUP padahal tidak ada bahan masuk (C2)',R:R});return}
     R.toastC2=toast(d);
-    R.restC2=q(d,'#bomQuick')?q(d,'#bomQuick').value:'';
-    R.recD2=recOf('prod_d');
-    /* perbaiki barisnya → Simpan lagi harus berhasil */
-    if(!setVal(q(d,'#bomQuick'),'Beras Uji 0,3')){done({error:'perbaiki kotak (C2) gagal',R:R});return}
-    if(!click(d,'.modal [data-action="recipe-save"]')){done({error:'tombol Simpan (C2b) tidak ada',R:R});return}
+    var rb=recOf('prod_b');
+    R.recB=rb?{n:(rb.items||[]).length,items:(rb.items||[]).map(function(x){return {invId:x.invId,qty:x.qty}})}:null;
+    R.logB=logNotes('prod_b');
+    /* Simpan sukses → studio kembali ke daftar otomatis */
     step=10;return;
   }
   if(step===10){
-    if(q(d,'#bomQuick')){if(n>1300){R.toastC3=toast(d);done({error:'modal masih terbuka setelah baris diperbaiki (C2)',R:R});}return}
-    R.toastC3=toast(d);
-    var rd=recOf('prod_d');
-    R.recD=rd?{n:(rd.items||[]).length,items:(rd.items||[]).map(function(x){return {invId:x.invId,qty:x.qty}})}:null;
-    if(!click(d,'[data-action="recipe-edit:prod_c"]')){done({error:'buka modal prod_c gagal',R:R});return}
+    if(studio(d)){if(n>1150){done({error:'studio belum kembali ke daftar setelah Simpan (C)',R:R});}return}
+    R.rowB=rowText(d,'Simpan B Uji');
+    if(!click(d,'[data-action="recipe-edit:prod_c"]')){done({error:'buka prod_c gagal',R:R});return}
     step=11;return;
   }
 
   /* D — resep ada, semua baris dihapus → Simpan = hapus resep (jalur sah) */
   if(step===11){
-    if(!q(d,'#bomYield')){if(n>1400){done({error:'modal prod_c tidak terbuka',R:R});}return}
+    if(!studio(d)){if(n>1300){done({error:'studio prod_c tidak terbuka',R:R});}return}
     var guard=0;
     while(q(d,'[data-action^="recipe-remove:"]')&&guard<10){click(d,'[data-action="recipe-remove:0"]');guard++}
     R.sisaBaris=all(d,'[data-bom-qty]').length;
     if(R.sisaBaris>0){done({error:'baris resep tidak bisa dihapus semua',R:R});return}
-    if(!click(d,'.modal [data-action="recipe-save"]')){done({error:'tombol Simpan (D) tidak ada',R:R});return}
+    if(!click(d,'[data-action="recipe-save"]')){done({error:'tombol Simpan (D) tidak ada',R:R});return}
     step=12;return;
   }
   if(step===12){
-    if(q(d,'#bomYield')){if(n>1500){R.toastD=toast(d);done({error:'modal masih terbuka setelah hapus resep (D)',R:R});}return}
     R.toastD=toast(d);
     R.recC=recOf('prod_c');
-    R.logC=logNotes('prod_c');
+    R.openD=studio(d);
+    if(studio(d)){   /* studio harus tertutup otomatis karena resepnya terhapus */
+      if(!click(d,'[data-action="recipe-back"]')){done({error:'kembali (D) gagal',R:R});return}
+    }
+    step=13;return;
+  }
+  if(step===13){
+    if(studio(d)){if(n>1450){done({error:'studio belum kembali ke daftar setelah hapus resep (D)',R:R});}return}
     R.rowC=rowText(d,'Simpan C Uji');
+    R.logC=logNotes('prod_c');
     done(R);return;
   }
 if(n%20===0){try{document.getElementById('out').textContent='PROGRESS step='+step+' n='+n}catch(e){}}
@@ -240,13 +253,13 @@ else {
   if (R) {
     if (R.error) bad('error alur: ' + R.error + (R.step != null ? ' (step ' + R.step + ')' : '') + ' | ' + JSON.stringify(R.R || {}).slice(0, 3000));
 
-    /* ---------- A: ketik lalu langsung Simpan ---------- */
+    /* ---------- A: dua baris bahan lalu Simpan ---------- */
     check(/Resep tersimpan/.test(String(R.toastA)),
-      'A · Simpan dari kotak input cepat menghasilkan toast simpan: ' + R.toastA);
+      'A · Simpan dari baris bahan menghasilkan toast simpan: ' + R.toastA);
     const a = R.recA || {};
     const am = {}; (a.items || []).forEach(x => am[x.invId] = x.qty);
     check(a.n === 2 && close(am.inv_beras, 0.15) && close(am.inv_ayam, 0.1),
-      'A · resep prod_a TERSIMPAN dari kotak input cepat: ' + JSON.stringify(R.recA));
+      'A · resep prod_a TERSIMPAN dari baris input: ' + JSON.stringify(R.recA));
     check((R.logA || []).indexOf('Membuat resep baru') >= 0,
       'A · riwayat resep tercatat "Membuat resep baru": ' + JSON.stringify(R.logA));
     check(R.rowA && R.rowA.indexOf('Belum ada resep') < 0 && R.rowA.indexOf('Beras Uji') >= 0,
@@ -256,30 +269,24 @@ else {
     check(R.recD_B == null, 'B · prod_d tidak membuat resep kosong: ' + JSON.stringify(R.recD_B));
     check(/Belum ada bahan/.test(String(R.toastB)),
       'B · pesan jelas menggantikan penutupan diam-diam: ' + R.toastB);
+    check(R.openB === true, 'B · studio tetap terbuka setelah Simpan tanpa bahan');
     check(R.rowD && R.rowD.indexOf('Belum ada resep') >= 0,
       'B · baris tabel masih jujur "Belum ada resep": ' + R.rowD);
 
-    /* ---------- C1: yang valid tetap tersimpan, yang ditolak dilaporkan ---------- */
-    check(/Resep tersimpan/.test(String(R.toastC1)) && /tidak ikut/.test(String(R.toastC1)) &&
-      /Tak Ada 5/.test(String(R.toastC1)),
-      'C1 · bahan valid tersimpan & baris ditolak disebut di toast: ' + R.toastC1);
+    /* ---------- C: takaran tidak valid ditahan, lalu diperbaiki ---------- */
+    check(/Semua takaran harus angka lebih dari 0/.test(String(R.toastC)),
+      'C · takaran 0 menahan penyimpanan dengan pesan jelas: ' + R.toastC);
+    check(R.recB0 == null, 'C · tidak ada resep tersimpan saat takaran tidak valid: ' + JSON.stringify(R.recB0));
+    check(R.openC === true, 'C · studio tetap terbuka setelah Simpan ditahan');
+    check(/Resep tersimpan/.test(String(R.toastC2)),
+      'C · setelah takaran diperbaiki, Simpan berhasil: ' + R.toastC2);
     const b = R.recB || {};
-    check(b.n === 1 && b.items && b.items[0] && close(b.items[0].qty, 0.2),
-      'C1 · resep prod_b tersimpan 0,2 kg beras (baris valid tidak ikut hilang): ' + JSON.stringify(R.recB));
+    check(b.n === 1 && b.items && b.items[0] && close(b.items[0].qty, 0.3),
+      'C · resep prod_b tersimpan 0,3 kg beras: ' + JSON.stringify(R.recB));
     check((R.logB || []).indexOf('Membuat resep baru') >= 0,
-      'C1 · riwayat tercatat: ' + JSON.stringify(R.logB));
-
-    /* ---------- C2: semua ditolak → modal ditahan, lalu berhasil ---------- */
-    check(R.recD2 == null, 'C2 · tidak ada resep terbentuk saat semua baris ditolak: ' + JSON.stringify(R.recD2));
-    check(/Tidak ada bahan yang masuk/.test(String(R.toastC2)),
-      'C2 · pesan jelas menyebut baris yang ditolak: ' + R.toastC2);
-    check(String(R.restC2).indexOf('Tak Ada 5') >= 0,
-      'C2 · baris yang ditolak TETAP utuh di kotak: ' + JSON.stringify(R.restC2));
-    check(/Resep tersimpan/.test(String(R.toastC3)),
-      'C2 · setelah diperbaiki, Simpan berhasil: ' + R.toastC3);
-    const d2 = R.recD || {};
-    check(d2.n === 1 && d2.items && d2.items[0] && close(d2.items[0].qty, 0.3),
-      'C2 · resep prod_d tersimpan 0,3 kg beras: ' + JSON.stringify(R.recD));
+      'C · riwayat tercatat: ' + JSON.stringify(R.logB));
+    check(R.rowB && R.rowB.indexOf('Beras Uji') >= 0,
+      'C · baris tabel berisi bahan setelah diperbaiki: ' + R.rowB);
 
     /* ---------- D: hapus resep tetap berfungsi ---------- */
     check(R.sisaBaris === 0, 'D · semua baris resep prod_c terhapus: ' + R.sisaBaris);

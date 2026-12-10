@@ -68,6 +68,8 @@ function validateValue(key, v) {
       if (r.yieldUnit != null && !isStr(String(r.yieldUnit), 16)) return 'satuan hasil jadi tidak valid';
       if (r.sku != null && !isStr(String(r.sku), 32)) return 'SKU tidak valid';
       if (r.variantLabel != null && !isStr(String(r.variantLabel), 40)) return 'label varian tidak valid';
+      /* varian = nama varian resep (Small/Large/…) — SATU RESEP PER VARIAN */
+      if (r.variant != null && !isStr(String(r.variant), 40)) return 'varian resep tidak valid';
       if (r.version != null && !isStr(String(r.version), 16)) return 'versi resep tidak valid';
       if (r.active != null && typeof r.active !== 'boolean') return 'status aktif resep tidak valid';
       if (r.overhead != null && !isNum(r.overhead, 0, 1e9)) return 'biaya overhead tidak valid';
@@ -86,6 +88,21 @@ function validateValue(key, v) {
         if (it.waste != null && !isNum(it.waste, 0, 99)) return 'susut harus antara 0 sampai 99%';
         if (it.kind != null && !isStr(String(it.kind), 12)) return 'jenis bahan tidak valid';
       }
+    }
+    return null;
+  }
+
+  /* Master meja: bebas ditambah/dihapus pemilik lewat tombol "Kelola Meja",
+     tiap meja boleh punya fasilitas (VIP/VVIP/…) & catatan fasilitas opsional. */
+  if (key === 'tables') {
+    if (!Array.isArray(v)) return 'harus berupa daftar';
+    if (v.length > 300) return 'maksimal 300 meja';
+    for (const t of v) {
+      if (!t || typeof t !== 'object' || Array.isArray(t)) return 'baris meja tidak valid';
+      if (!isNum(t.no, 1, 999)) return 'nomor meja tidak valid';
+      if (!isNum(t.capacity, 1, 500)) return 'kapasitas meja tidak valid';
+      if (t.facility != null && !isStr(String(t.facility), 30)) return 'fasilitas meja terlalu panjang';
+      if (t.note != null && !isStr(String(t.note), 120)) return 'catatan fasilitas meja terlalu panjang';
     }
     return null;
   }

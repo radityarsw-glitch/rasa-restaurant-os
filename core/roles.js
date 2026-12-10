@@ -185,7 +185,8 @@ window.RasaRoles = (function () {
     const sales = salesTotal(), live = liveOrders(), g = channelStats();
     const prep = orders.filter(o => o.cls === 'preparing').length;
     const ready = orders.filter(o => o.cls === 'ready').length;
-    const low = products.filter(p => (Number(p.stock) || 0) <= 10).length;
+    const stockOf = p => (window.RasaProductStock ? window.RasaProductStock(p) : (Number(p.stock) || 0));
+    const low = products.filter(p => stockOf(p) <= 10).length;
     const staffN = state.staff ? state.staff.length : 0;
     return `${roleHeading('Ringkasan Manager', 'Operasional restoran hari ini — pesanan, stok, tim, dan keuangan dalam satu layar.')}
     <div class="stats-grid">

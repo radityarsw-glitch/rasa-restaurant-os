@@ -187,11 +187,13 @@ function repNabRow(d){
       labaPer:(tr.children[7].textContent||'').trim()};
   } return null}
 function bomRows(d){
-  return all(d,'.bom-row').map(function(r){
+  return all(d,'#bomStudio .bom-tr').map(function(r){
     var inp=r.querySelector('[data-bom-qty]');
-    var u=r.querySelector('.bom-unit');
-    var b=r.querySelector('b');
-    return {name:b?(b.textContent||'').trim():'',qty:inp?inp.value:'',unit:u?(u.textContent||'').trim():''};
+    var us=r.querySelector('[data-bom-unit]');
+    var ps=r.querySelector('[data-bom-inv]');
+    var nm='';
+    if(ps&&ps.options&&ps.options[ps.selectedIndex])nm=(ps.options[ps.selectedIndex].textContent||'').trim();
+    return {name:nm.split(' (')[0],qty:inp?inp.value:'',unit:us?us.value:''};
   });
 }
 var iv=setInterval(function(){
@@ -237,7 +239,7 @@ var iv=setInterval(function(){
     try{ w.readRecipeDraft(); R.decErr=''; }catch(e){ R.decErr=String(e&&e.message||e) }
     try{ R.decQty=f.contentWindow.eval('recipeDraft.items[2].qty'); }catch(e){ R.decEval=String(e) }
     setVal(qis[2],'0,02');
-    if(!click(d,'.modal [data-action="close-modal"]')){ done({error:'tutup modal resep gagal',R:R}); return }
+    if(!click(d,'#bomStudio [data-action="recipe-back"]')){ done({error:'tutup studio resep (Kembali) gagal',R:R}); return }
     step=2; return;
   }
 
@@ -275,7 +277,7 @@ var iv=setInterval(function(){
       bomApplied:os1[0].bomApplied,cls:os1[0].cls,
       bomLines:(os1[0].bomLines||[]).map(function(x){return {invId:x.invId,qty:x.qty}})};
     R.stocks1=stocksOf(s1);
-    var p1=prodOf(s1,'prod_nab'); R.prod1=p1?{stock:p1.stock,sold:p1.sold}:null;
+    var p1=prodOf(s1,'prod_nab'); R.prod1=p1?{stock:p1.stock,sold:p1.sold,auto:w.RasaProductStockIsAuto(p1),calc:w.RasaProductStock(p1)}:null;
     R.log1=((s1&&s1.stockLog)||[]).filter(function(e){return String(e.ref)===R.o1id&&e.kind==='bom'})
       .map(function(e){return {invId:e.invId,qty:e.qty,cost:e.cost,note:e.note||''}});
     if(!gotoPage(d,'inventory')){ done({error:'navigasi Persediaan gagal',R:R}); return }
@@ -364,7 +366,7 @@ var iv=setInterval(function(){
     var o2=os2.filter(function(o){return String(o.id)!==R.o1id})[0];
     R.o2=o2?{id:String(o2.id),cogs:o2.cogs,dcogs:(o2.detail&&o2.detail[0]?o2.detail[0].cogs:null)}:null;
     R.stocks2=stocksOf(s4);
-    var p2=prodOf(s4,'prod_nab'); R.prod2=p2?{stock:p2.stock,sold:p2.sold}:null;
+    var p2=prodOf(s4,'prod_nab'); R.prod2=p2?{stock:p2.stock,sold:p2.sold,auto:w.RasaProductStockIsAuto(p2),calc:w.RasaProductStock(p2)}:null;
     if(!gotoPage(d,'recipes')){ done({error:'kembali ke Resep (jual-2) gagal',R:R}); return }
     step=17; return;
   }
@@ -380,7 +382,7 @@ var iv=setInterval(function(){
     var qis2=all(d,'[data-bom-qty]');
     if(qis2.length<4){ done({error:'baris takaran kurang dari 4 (edit ke-2)',R:R}); return }
     setVal(qis2[2],'0,03');
-    if(!click(d,'.modal [data-action="recipe-save"]')){ done({error:'tombol Simpan resep tidak ada',R:R}); return }
+    if(!click(d,'#bomStudio [data-action="recipe-save"]')){ done({error:'tombol Simpan resep tidak ada',R:R}); return }
     step=19; return;
   }
 
@@ -434,7 +436,7 @@ var iv=setInterval(function(){
     R.cancelToast=toast(d);
     var s6=readStore();
     R.stocks3=stocksOf(s6);
-    var p3=prodOf(s6,'prod_nab'); R.prod3=p3?{stock:p3.stock,sold:p3.sold}:null;
+    var p3=prodOf(s6,'prod_nab'); R.prod3=p3?{stock:p3.stock,sold:p3.sold,auto:w.RasaProductStockIsAuto(p3),calc:w.RasaProductStock(p3)}:null;
     var o1c=null; ordersNab(s6).forEach(function(o){if(String(o.id)===R.o1id)o1c=o});
     R.o1AfterCancel=o1c?{cls:o1c.cls,restocked:o1c.restocked,cogs:o1c.cogs}:null;
     R.restockLog=((s6&&s6.stockLog)||[]).filter(function(e){return String(e.ref)===R.o1id+' batal'&&e.kind==='restock'})
@@ -460,14 +462,14 @@ var iv=setInterval(function(){
   if(step===25){
     try{
       var s7=readStore(); var ay=invOf(s7,'inv_ayam');
-      R.batchTest={before:ay?ay.stock:null};
+      R.batchTest={before:ay?ay.stock:null,calcBefore:w.RasaProductStock(prodOf(s7,'prod_batch'))};
       var oB={id:'ORD-BATCH-UJI',detail:[{pid:'prod_batch',qty:1}]};
       R.batchTest.ret=w.applyBom(oB);
       R.batchTest.cogs=oB.cogs;
       R.batchTest.lines=oB.bomLines;
       var s8=readStore(); var ay2=invOf(s8,'inv_ayam'); var pb=prodOf(s8,'prod_batch');
       R.batchTest.after=ay2?ay2.stock:null;
-      R.batchTest.prod=pb?{stock:pb.stock,sold:pb.sold}:null;
+      R.batchTest.prod=pb?{stock:pb.stock,sold:pb.sold,auto:w.RasaProductStockIsAuto(pb),calc:w.RasaProductStock(pb)}:null;
     }catch(e){ R.batchTestErr=String(e) }
     step=26; return;
   }
@@ -516,7 +518,7 @@ var iv=setInterval(function(){
   if(step===29){
     if(!q(d,'#bomYield')){ if(n>6700){done({error:'modal resep (yield) tidak terbuka',R:R});} return }
     if(!setVal(q(d,'#bomYield'),'2')){ done({error:'input porsi per batch tidak ada',R:R}); return }
-    if(!click(d,'.modal [data-action="recipe-save"]')){ done({error:'tombol Simpan (yield) tidak ada',R:R}); return }
+    if(!click(d,'#bomStudio [data-action="recipe-save"]')){ done({error:'tombol Simpan (yield) tidak ada',R:R}); return }
     step=30; return;
   }
 
@@ -575,7 +577,7 @@ else {
     const b = R.stocks0 || {};
     check(close(b.inv_beras, 10) && close(b.inv_ayam, 5) && close(b.inv_bumbu, 3) && close(b.inv_sayur, 4),
       'stok awal bahan sesuai skenario: ' + JSON.stringify(b));
-    check(R.row0 && R.row0.hpp === 'Rp 7.900' && R.row0.laba === 'Rp 17.100' && R.row0.fc === '32%',
+    check(R.row0 && R.row0.hpp === 'Rp 7.900' && String(R.row0.laba).indexOf('Rp 17.100') >= 0 && R.row0.fc === '32%',
       'HPP/laba/food cost awal dari harga beli (7.900 / 17.100 / 32%): ' + JSON.stringify(R.row0));
     check(close(R.batch0, 7900), 'biaya batch = 0,15×14000 + 0,1×48000 + 0,02×20000 + 0,05×12000 = 7.900: ' + R.batch0);
 
@@ -588,8 +590,10 @@ else {
     check(br.length === 4 && br[2] && br[2].qty === '0,02' && br[2].unit === 'kg' && br[0].unit === 'kg',
       '4 baris resep terbaca dengan satuan persediaan: ' + JSON.stringify(br));
     const sim = String(R.sim10 || '');
-    check(sim.indexOf('1,5 kg Beras Uji') >= 0 && sim.indexOf('1 kg Ayam Uji') >= 0 &&
-      sim.indexOf('0,2 kg Bumbu Uji') >= 0 && sim.indexOf('0,5 kg Sayur Uji') >= 0,
+    check(sim.indexOf('1,5 kg') >= 0 && sim.indexOf('Beras Uji') >= 0 &&
+      sim.indexOf('1 kg') >= 0 && sim.indexOf('Ayam Uji') >= 0 &&
+      sim.indexOf('0,2 kg') >= 0 && sim.indexOf('Bumbu Uji') >= 0 &&
+      sim.indexOf('0,5 kg') >= 0 && sim.indexOf('Sayur Uji') >= 0,
       'simulator 10 porsi menampilkan kebutuhan tiap bahan: ' + sim);
     check(sim.indexOf('Rp 79.000') >= 0 && sim.indexOf('Rp 7.900') >= 0,
       'simulator menampilkan biaya batch & HPP per porsi: ' + sim);
@@ -601,8 +605,8 @@ else {
     const s1 = R.stocks1 || {};
     check(close(s1.inv_beras, 9.85) && close(s1.inv_ayam, 4.9) && close(s1.inv_bumbu, 2.98) && close(s1.inv_sayur, 3.95),
       'stok terpotong tepat per resep (10−0,15 / 5−0,1 / 3−0,02 / 4−0,05): ' + JSON.stringify(s1));
-    check(R.prod1 && close(R.prod1.stock, 49) && close(R.prod1.sold, 1),
-      'stok menu 50→49 & terjual 1: ' + JSON.stringify(R.prod1));
+    check(R.prod1 && R.prod1.auto === true && close(R.prod1.calc, 49) && close(R.prod1.sold, 1),
+      'stok produk BER-RESEP dihitung otomatis dari bahan: 50→49 porsi saat terjual 1: ' + JSON.stringify(R.prod1));
     check(R.o1 && close(R.o1.cogs, 7900) && close(R.o1.dcogs, 7900) && R.o1.bomApplied === true,
       'pesanan 1 punya snapshot COGS 7.900 (order + baris): ' + JSON.stringify(R.o1));
     const bl = (R.o1 && R.o1.bomLines) || [];
@@ -620,7 +624,7 @@ else {
     /* ---------- harga beli naik: HPP baru untuk transaksi baru ---------- */
     check(R.costRaw === '20000' && close(R.bumbuCost, 25000),
       'harga beli bumbu diubah 20.000 → 25.000 (form lama: ' + R.costRaw + ', tersimpan: ' + R.bumbuCost + ')');
-    check(R.row1 && R.row1.hpp === 'Rp 8.000' && R.row1.laba === 'Rp 17.000',
+    check(R.row1 && R.row1.hpp === 'Rp 8.000' && String(R.row1.laba).indexOf('Rp 17.000') >= 0,
       'HPP resep ikut terbarui: 7.900 → 8.000, laba 17.000: ' + JSON.stringify(R.row1));
     check(close(R.batch1, 8000), 'biaya batch baru = 8.000: ' + R.batch1);
     check(close(R.o1cogsAfterPrice, 7900),
@@ -636,8 +640,8 @@ else {
     const s2 = R.stocks2 || {};
     check(close(s2.inv_beras, 9.7) && close(s2.inv_ayam, 4.8) && close(s2.inv_bumbu, 2.96) && close(s2.inv_sayur, 3.9),
       'stok setelah penjualan kedua: ' + JSON.stringify(s2));
-    check(R.prod2 && close(R.prod2.stock, 48) && close(R.prod2.sold, 2),
-      'stok menu 49→48 & terjual 2: ' + JSON.stringify(R.prod2));
+    check(R.prod2 && R.prod2.auto === true && close(R.prod2.calc, 48) && close(R.prod2.sold, 2),
+      'stok otomatis terhitung ulang: 49→48 porsi saat terjual 2: ' + JSON.stringify(R.prod2));
     check(R.o2 && close(R.o2.cogs, 8000) && close(R.o2.dcogs, 8000),
       'pesanan 2 memakai harga beli baru: COGS 8.000: ' + JSON.stringify(R.o2));
 
@@ -664,8 +668,8 @@ else {
     const s3 = R.stocks3 || {};
     check(close(s3.inv_beras, 9.85) && close(s3.inv_ayam, 4.9) && close(s3.inv_bumbu, 2.98) && close(s3.inv_sayur, 3.95),
       'stok kembali tepat ke angka sebelum pesanan 1 dipotong: ' + JSON.stringify(s3));
-    check(R.prod3 && close(R.prod3.stock, 49) && close(R.prod3.sold, 1),
-      'stok menu kembali 48→49 & terjual 2→1: ' + JSON.stringify(R.prod3));
+    check(R.prod3 && R.prod3.auto === true && close(R.prod3.calc, 49) && close(R.prod3.sold, 1),
+      'stok otomatis ikut kembali setelah pembatalan: 48→49 porsi & terjual 2→1: ' + JSON.stringify(R.prod3));
     check(R.o1AfterCancel && R.o1AfterCancel.cls === 'cancelled' && R.o1AfterCancel.restocked === true &&
       close(R.o1AfterCancel.cogs, 7900),
       'pesanan 1 dibatalkan, restocked, COGS tetap 7.900: ' + JSON.stringify(R.o1AfterCancel));
@@ -693,8 +697,8 @@ else {
         'yield 4: jual 1 porsi memotong 0,8/4 = 0,2 kg ayam (4,9 → 4,7): ' + JSON.stringify({ before: bt.before, after: bt.after }));
       check(bt.ret === true && close(bt.cogs, 9600),
         'COGS resep multi-porsi = 0,2 × 48.000 = 9.600: ' + JSON.stringify({ ret: bt.ret, cogs: bt.cogs }));
-      check(bt.prod && close(bt.prod.stock, 19) && close(bt.prod.sold, 1),
-        'stok menu Rendang 20→19 & terjual 1: ' + JSON.stringify(bt.prod));
+      check(bt.prod && bt.prod.auto === true && close(bt.prod.calc, Number(bt.calcBefore) - 1) && close(bt.prod.sold, 1),
+        'stok Rendang ikut terhitung otomatis: ' + bt.calcBefore + '→' + bt.calc + ' porsi & terjual 1: ' + JSON.stringify(bt.prod));
     } else bad('hasil uji resep multi-porsi tidak ada');
 
     /* ---------- sub-resep (yield induk & sub diperhitungkan) ---------- */
@@ -728,7 +732,7 @@ else {
     check(close(R.finalYield, 2), 'yield resep tersimpan 2 porsi per batch: ' + R.finalYield);
     check(R.logYield && R.logYield.note === 'Mengubah jumlah porsi per batch' && close(R.logYield.yield, 2),
       'perubahan yield TERCATAT di riwayat (dulu tidak): ' + JSON.stringify(R.logYield));
-    check(R.row3 && R.row3.hpp === 'Rp 4.125' && R.row3.laba === 'Rp 20.875',
+    check(R.row3 && R.row3.hpp === 'Rp 4.125' && String(R.row3.laba).indexOf('Rp 20.875') >= 0,
       'HPP per porsi memakai yield baru: 8.250/2 = 4.125, laba 20.875: ' + JSON.stringify(R.row3));
     const cf = R.cogsFinal || {};
     check(close(cf[R.o1id], 7900) && R.o2 && close(cf[R.o2.id], 8000),

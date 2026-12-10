@@ -197,7 +197,7 @@ if ($domA -match 'res-serve is-preparing') { Ok 'badge "sedang disiapkan dapur" 
 if ($domA -match 'res-serve is-served') { Ok 'badge "sudah disajikan" tampil' } else { Fail 'badge served tidak ada' }
 if ($domA -match 'res-serve is-ready') { Ok 'badge "siap disajikan" tampil' } else { Fail 'badge ready tidak ada' }
 if ($domA -match 'Telah melewati tenggat waktu') { Fail 'masih menampilkan "Telah melewati tenggat waktu" utk jadwal berpesanan' } else { Ok 'tidak ada "Telah melewati tenggat waktu" pada jadwal berpesanan' }
-if ($domA -match 'data-page="reservations"[^>]*>\s*<span>[^<]*</span>\s*Reservasi') { Ok 'menu Reservasi terlihat' } else { Fail 'menu Reservasi hilang utk staf berhak' }
+if ($domA -match '<button[^>]*data-page="reservations"[^>]*>\s*<span>[\s\S]*?</span>\s*Reservasi') { Ok 'menu Reservasi terlihat' } else { Fail 'menu Reservasi hilang utk staf berhak' }
 if ($domA -match 'res-serve-label') { Ok 'label status penyajian tampil di kartu' } else { Fail 'label status penyajian tidak ada' }
 if ($domA -match 'tidak sesuai izin role Anda') { Fail 'masih ada toast penolakan push yang tidak perlu (kirim key tanpa izin tulis)' } else { Ok 'tidak ada toast push yang ditolak server' }
 

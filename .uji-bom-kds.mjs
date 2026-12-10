@@ -1,7 +1,6 @@
 /* Uji dua perbaikan Resep/BOM (API + Chrome headless) terhadap wrangler dev :8790
-   1. Input cepat di modal "Buat resep" — banyak bahan + takaran sekaligus,
-      satu baris per bahan ("Ayam Uji 100 g"), satuan dikonversi ke satuan
-      bahan, baris gagal tetap tertulis di kotak (tidak hilang diam-diam).
+   1. Isi resep lewat baris "＋ Tambah Bahan Baku" di Studio Resep — satu baris
+      per bahan dengan takaran sendiri (kotak input cepat sudah dihapus).
    2. BOM ↔ Dapur: tiket pada kolom "Sedang disiapkan" memuat takaran bahan
       per menu (dengan konversi satuan), tiket lain di kolom lain TIDAK. */
 import { execFileSync } from 'node:child_process';
@@ -36,7 +35,7 @@ const put = (payload, changed, tok) => call('PUT', '/api/data', { payload, chang
 const applied = r => r.data && Array.isArray(r.data.applied) && r.data.applied.length > 0;
 const invalidOf = r => ((r.data && r.data.invalid) || []).map(x => x.key + ': ' + x.reason).join('; ');
 
-console.log('== uji input cepat resep + BOM di dapur ==');
+console.log('== uji baris resep + BOM di dapur ==');
 const health = await call('GET', '/api/health');
 check(health.status === 200 && health.data && health.data.ok, 'server dev hidup');
 
@@ -62,12 +61,12 @@ let r = await put({ inventory: INV }, ['inventory'], otok);
 check(applied(r), 'data awal 4 bahan diterima' + (invalidOf(r) ? ' INVALID: ' + invalidOf(r) : ''));
 r = await put({ products: PRD }, ['products'], otok);
 check(applied(r), '2 produk uji diterima (satu tanpa resep)' + (invalidOf(r) ? ' INVALID: ' + invalidOf(r) : ''));
-/* keduanya sengaja TANPA resep — resep Nasi Cepat dibuat lewat input cepat */
+/* keduanya sengaja TANPA resep — resep Nasi Cepat dibuat lewat baris Tambah Bahan Baku */
 r = await put({ recipes: [] }, ['recipes'], otok);
 check(applied(r) || (r.data && r.data.unchanged), 'awalnya belum ada resep');
 
 /* ---------- Chrome headless ---------- */
-console.log('-- alur Chrome: input cepat resep + takaran di dapur --');
+console.log('-- alur Chrome: baris resep + takaran di dapur --');
 const TOKEN = otok;
 const page = `<!doctype html><html lang="id"><meta charset="utf-8"><title>uji bom-kds</title>
 <style>body{font:13px sans-serif;padding:10px}#out{white-space:pre-wrap}</style>
@@ -117,33 +116,40 @@ var iv=setInterval(function(){
     btn.click(); step=1; return;
   }
 
-  /* 1 — isi input cepat 6 baris (4 valid, 2 salah) lalu klik Tambahkan semua */
+  /* 1 — isi resep lewat baris "＋ Tambah Bahan Baku" (4 bahan) lalu Simpan */
   if(step===1){
-    if(!q(d,'#bomQuick')){ if(n>900){done({error:'modal resep tidak terbuka / kotak input cepat tidak ada',n:n,toast:toast(d)});} return }
-    if(!setVal(q(d,'#bomQuick'),
-      'Beras Uji 0,15\\nAyam Uji 100 g\\nBumbu Uji 25 g\\nSayur Uji 0,05\\nBahan Hilang Total 3\\ntanpa angka')){
-      done({error:'gagal mengisi kotak input cepat',R:R}); return }
-    if(!click(d,'[data-action="recipe-quick"]')){ done({error:'tombol "Tambahkan semua baris" tidak ada',R:R}); return }
-    R.quickMsg=(q(d,'#bomQuickMsg')?q(d,'#bomQuickMsg').textContent:'').trim();
-    R.quickRest=q(d,'#bomQuick')?q(d,'#bomQuick').value:'';
-    R.quickToast=toast(d);
+    if(!q(d,'#bomYield')){ if(n>900){done({error:'modal resep tidak terbuka',n:n,toast:toast(d)});} return }
+    var qtys=['0,15','0,1','0,025','0,05'];
+    for(var i=0;i<qtys.length;i++){
+      if(!click(d,'[data-action="recipe-add"]')){ done({error:'tombol + Tambah Bahan Baku tidak ada (baris '+i+')',R:R}); return }
+      var us=d.querySelector('[data-bom-unit="'+i+'"]');
+      if(!us||!setVal(us,'kg')){ done({error:'memilih satuan kg pada baris '+i+' gagal',R:R}); return }
+      var qi=q(d,'[data-bom-qty="'+i+'"]');
+      if(!qi){ done({error:'baris takaran '+i+' tidak muncul',R:R}); return }
+      if(!setVal(qi,qtys[i])){ done({error:'mengisi takaran baris '+i+' gagal',R:R}); return }
+    }
     R.rows=all(d,'[data-bom-qty]').map(function(el){return el.value});
-    R.rowNames=all(d,'.bom-row').map(function(el){var b=q(el,'b');return b?(b.textContent||'').trim():''});
-    R.simHpp=''; /* takaran tersimpan langsung terlihat di baris modal */
-    if(!click(d,'.modal [data-action="recipe-save"]')){ done({error:'tombol Simpan resep tidak ada',R:R}); return }
+    R.rowNames=all(d,'[data-bom-inv]').map(function(s){var o=s.options[s.selectedIndex];var t=o?(o.textContent||'').trim():'';return t.split(' (')[0]});
+    R.saveToast0=toast(d);
+    if(!click(d,'[data-action="recipe-save"]')){ done({error:'tombol Simpan resep tidak ada',R:R}); return }
     step=2; return;
   }
 
-  /* 2 — resep tersimpan → ke POS, jual dua produk */
+  /* 2 — resep tersimpan → kembali ke daftar, lalu ke POS */
   if(step===2){
-    if(q(d,'#bomQuick')){ if(n>1100){R.saveToast=toast(d);done({error:'modal tidak tertutup setelah simpan',R:R});} return }
     R.saveToast=toast(d);
     var s1=readStore();
     var rec=recOf(s1,'prod_qsr');
     R.rec=rec?{n:(rec.items||[]).length,items:(rec.items||[]).map(function(it){return {invId:it.invId,qty:it.qty}})}:null;
     var lg=((s1&&s1.recipeLog)||[]).filter(function(x){return String(x.productId)==='prod_qsr'});
     R.log=lg.length?{note:lg[lg.length-1].note}:null;
-    if(!rec||rec.items.length!==4){ done({error:'resep hasil input cepat tidak tersimpan 4 baris',R:R}); return }
+    if(!rec||rec.items.length!==4){ done({error:'resep baris tidak tersimpan 4 baris',R:R}); return }
+    /* Simpan sukses → studio otomatis kembali ke daftar resep */
+    step=25; return;
+  }
+
+  if(step===25){
+    if(q(d,'#bomStudio')){ if(n>1250){done({error:'studio belum kembali ke daftar setelah simpan',R:R});} return }
     if(!gotoPage(d,'menu')){ done({error:'navigasi Menu gagal',R:R}); return }
     step=3; return;
   }
@@ -240,27 +246,22 @@ else {
   if (R) {
     if (R.error) bad('error alur: ' + R.error + (R.step != null ? ' (step ' + R.step + ')' : '') + ' | ' + JSON.stringify(R.R || {}).slice(0, 3000));
 
-    /* ---------- 1. input cepat ---------- */
-    check(R.btnText === 'Buat resep →', 'baris tanpa resep menampilkan "Buat resep →": ' + R.btnText);
+    /* ---------- 1. input baris resep (＋ Tambah Bahan Baku) ---------- */
+    check(/^Buat resep →$/i.test(String(R.btnText)), 'baris tanpa resep menampilkan "Buat Resep →": ' + R.btnText);
     const rows = R.rows || [];
-    check(rows.length === 4, '4 baris bahan terbentuk dari 4 baris valid: ' + JSON.stringify(rows));
-    check(rows[0] === '0,15' && rows[1] === '0,1' && rows[2] === '0,025' && rows[3] === '0,05',
-      'takaran persis: beras 0,15 · ayam 100 g→0,1 · bumbu 25 g→0,025 · sayur 0,05: ' + JSON.stringify(rows));
+    const numq = s => parseFloat(String(s).replace(',', '.'));
+    check(rows.length === 4, '4 baris bahan terbentuk dari 4 klik "＋ Tambah Bahan Baku": ' + JSON.stringify(rows));
+    check(close(numq(rows[0]), 0.15) && close(numq(rows[1]), 0.1) && close(numq(rows[2]), 0.025) && close(numq(rows[3]), 0.05),
+      'takaran persis: beras 0,15 · ayam 0,1 · bumbu 0,025 · sayur 0,05: ' + JSON.stringify(rows));
     const rn = R.rowNames || [];
     check(rn.length === 4 && rn[0] === 'Beras Uji' && rn[1] === 'Ayam Uji' && rn[2] === 'Bumbu Uji' && rn[3] === 'Sayur Uji',
       'baris modal memuat nama bahan yang benar (langsung terlihat): ' + JSON.stringify(rn));
-    check(/Bahan Hilang Total 3/.test(String(R.quickRest)) && /tanpa angka/.test(String(R.quickRest)),
-      '2 baris gagal TETAP tertulis di kotak agar bisa diperbaiki: ' + JSON.stringify(R.quickRest));
-    check(/tidak ada di Persediaan/.test(String(R.quickMsg)) && /2 baris ditolak/.test(String(R.quickMsg)),
-      'pesan menjelaskan berapa baris yang ditolak: ' + R.quickMsg);
-    check(/4 bahan ditambah/.test(String(R.quickToast)),
-      'toast ringkasan input cepat: ' + R.quickToast);
     check(/Resep tersimpan/.test(String(R.saveToast)), 'resep tersimpan: ' + R.saveToast);
     const rec = R.rec || {};
     const rmap = {}; (rec.items || []).forEach(x => rmap[x.invId] = x.qty);
     check(rec.n === 4 && close(rmap.inv_beras, 0.15) && close(rmap.inv_ayam, 0.1) &&
       close(rmap.inv_bumbu, 0.025) && close(rmap.inv_sayur, 0.05),
-      'resep tersimpan dengan angka tersinkron dari input cepat: ' + JSON.stringify(R.rec));
+      'resep tersimpan dengan angka tersinkron dari baris input: ' + JSON.stringify(R.rec));
     check(R.log && R.log.note === 'Membuat resep baru', 'riwayat resep mencatat pembuatan: ' + JSON.stringify(R.log));
 
     /* ---------- 2. BOM di dapur ---------- */
