@@ -103,6 +103,7 @@ function validateValue(key, v) {
       if (!isNum(t.capacity, 1, 500)) return 'kapasitas meja tidak valid';
       if (t.facility != null && !isStr(String(t.facility), 30)) return 'fasilitas meja terlalu panjang';
       if (t.note != null && !isStr(String(t.note), 120)) return 'catatan fasilitas meja terlalu panjang';
+      if (t.fee != null && !isNum(t.fee, 0, 1e9)) return 'biaya fasilitas meja tidak valid';
     }
     return null;
   }

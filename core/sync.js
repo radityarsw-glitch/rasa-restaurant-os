@@ -24,7 +24,11 @@ window.RasaSync = (function () {
     'restoAddress', 'restoPhone', 'restoEmail', 'restoWebsite', 'restoSocial',
     'orders', 'archive', 'products', 'reservations',
     'inventory', 'recipes', 'stockLog', 'accounting',
-    'recipeLog', 'suppliers', 'purchaseOrders', 'purchaseRequests'
+    'recipeLog', 'suppliers', 'purchaseOrders', 'purchaseRequests',
+    /* Master meja (kapasitas + fasilitas VIP/VVIP & biayanya) wajib ikut
+       sinkron — tanpa ini teks fasilitas yang diketik di laptop tidak
+       pernah sampai ke perangkat lain. */
+    'tables'
   ];
 
   /* Key identitas restoran hanya ditulis oleh sesi Owner — sisanya tidak

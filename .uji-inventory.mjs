@@ -179,6 +179,9 @@ var iv=setInterval(function(){
     R.ayamCell=cell(d,'Ayam Uji',2);
     R.berasCell=cell(d,'Beras Uji',2);
     R.minyakCell=cell(d,'Minyak Uji',2);
+    /* kolom Aksi: hanya Ubah & Hapus (tombol Stok & Riwayat per baris dihapus) */
+    var trAct=invRow(d,'Beras Uji');
+    R.aksiBtns=trAct?all(trAct,'[data-action]').map(function(b){return (b.textContent||'').trim()}):null;
     try{ R.alerts=(w.RasaInsights.allAlerts()||[]).filter(function(a){return a.module==='inventory'})
           .map(function(a){return a.title+' | '+a.detail}); }catch(e){ R.alertsErr=String(e) }
     if(!gotoPage(d,'alerts')){ done({error:'navigasi Alert Center gagal',R:R}); return }
@@ -224,56 +227,60 @@ var iv=setInterval(function(){
         .filter(function(i){return String(i.invId)==='inv_minyak'});
       R.oilRecipeQty=oilItems.length?oilItems[0].qty:null;
     }catch(e){ R.oilRecipeErr=String(e) }
-    /* --- penyesuaian stok: keluar 2 kg beras --- */
-    var tr2=invRow(d,'Beras Uji');
-    var bAdj=tr2&&tr2.querySelector('[data-action^="inv-adjust:"]');
-    if(!bAdj){ done({error:'tombol Stok pada Beras tidak ada',R:R}); return }
-    bAdj.click(); step=5; return;
+    /* --- koreksi stok beras 10 → 8 kg lewat "◎ Stok opname"
+           (tombol "Stok" & "Riwayat" per baris di kolom Aksi sudah dihapus) --- */
+    if(!click(d,'[data-action="inv-opname"]')){ done({error:'tombol Stok opname tidak ada',R:R}); return }
+    step=5; return;
   }
   if(step===5){
-    if(!q(d,'#adjMode')){ if(n>900) done({error:'modal penyesuaian tidak terbuka',R:R,toast:toast(d)}); return }
-    setVal(q(d,'#adjMode'),'out'); step=6; return;
+    var or1=all(d,'.modal .bom-row');
+    if(!or1.length){ if(n>900) done({error:'modal opname beras tidak terbuka',R:R,toast:toast(d)}); return }
+    var rowB=null;
+    for(var ib=0;ib<or1.length;ib++){ if(or1[ib].textContent.indexOf('Beras Uji')>=0){rowB=or1[ib];break} }
+    var inB=rowB?rowB.querySelector('[data-opname]'):null;
+    if(!inB){ done({error:'baris Beras di opname tidak ada',R:R}); return }
+    if(!setVal(inB,'8')){ done({error:'input opname beras tidak bisa diisi',R:R}); return }
+    R.adjPreview=inB.value;
+    if(!click(d,'.modal [data-action="save-opname"]')){ done({error:'tombol Simpan opname tidak ada',R:R}); return }
+    step=6; return;
   }
   if(step===6){
-    var qty=q(d,'#adjQty');
-    if(!qty){ if(n>1000) done({error:'input jumlah tidak ada setelah ganti jenis',R:R}); return }
-    setVal(qty,'2');
-    var rs=q(d,'#adjReason'); if(rs) setVal(rs,'damaged');
-    var nt=q(d,'#adjNote'); if(nt) setVal(nt,'uji keluar beras');
-    R.adjPreview=q(d,'#adjPreview')?(q(d,'#adjPreview').textContent||'').trim():'';
-    if(!click(d,'.modal [data-action^="save-adjust:"]')){ done({error:'tombol Simpan stok tidak ada',R:R}); return }
+    if(q(d,'.modal [data-opname]')){ if(n>1100){R.adjToast=toast(d);done({error:'opname beras tidak tersimpan',R:R});} return }
+    R.adjToast=toast(d);
+    R.berasAfterAdj=cell(d,'Beras Uji',2);
+    /* --- uji negatif: hasil hitung minus harus ditolak & modal tetap terbuka --- */
+    if(!click(d,'[data-action="inv-opname"]')){ done({error:'tombol Stok opname (uji negatif) tidak ada',R:R}); return }
     step=7; return;
   }
   if(step===7){
-    if(q(d,'#adjMode')){ if(n>1100){R.adjToast=toast(d);done({error:'penyesuaian tidak tersimpan',R:R});} return }
-    R.adjToast=toast(d);
-    R.berasAfterAdj=cell(d,'Beras Uji',2);
-    var tr3=invRow(d,'Beras Uji');
-    var bAdj2=tr3&&tr3.querySelector('[data-action^="inv-adjust:"]');
-    if(!bAdj2){ done({error:'tombol Stok (uji negatif) tidak ada',R:R}); return }
-    bAdj2.click(); step=8; return;
+    var or2=all(d,'.modal .bom-row');
+    if(!or2.length){ if(n>1250) done({error:'modal opname kedua tidak terbuka',R:R}); return }
+    var rowB2=null;
+    for(var ib2=0;ib2<or2.length;ib2++){ if(or2[ib2].textContent.indexOf('Beras Uji')>=0){rowB2=or2[ib2];break} }
+    var inB2=rowB2?rowB2.querySelector('[data-opname]'):null;
+    if(!inB2){ done({error:'baris Beras (uji negatif) tidak ada',R:R}); return }
+    if(!setVal(inB2,'-5')){ done({error:'input opname beras (uji negatif) tidak bisa diisi',R:R}); return }
+    R.negPreview=inB2.value;
+    if(!click(d,'.modal [data-action="save-opname"]')){ done({error:'tombol Simpan (uji negatif) tidak ada',R:R}); return }
+    step=8; return;
   }
   if(step===8){
-    if(!q(d,'#adjMode')){ if(n>1200) done({error:'modal penyesuaian kedua tidak terbuka',R:R}); return }
-    setVal(q(d,'#adjMode'),'out'); step=9; return;
+    /* angka minus → validasi menolak: modal harus tetap terbuka & stok tak berubah */
+    if(!q(d,'.modal [data-opname]')){
+      if(n>1400){ R.negToast=toast(d); R.negModalStillOpen=false; R.berasAfterNeg=cell(d,'Beras Uji',2);
+        done({error:'hasil hitung minus tidak ditolak — modal tertutup',R:R}); }
+      return }
+    R.negToast=toast(d);
+    R.negModalStillOpen=true;
+    R.berasAfterNeg=cell(d,'Beras Uji',2);
+    click(d,'.modal [data-action="close-modal"]');
+    step=9; return;
   }
   if(step===9){
-    var qty2=q(d,'#adjQty');
-    if(!qty2){ if(n>1300) done({error:'input jumlah kedua tidak ada',R:R}); return }
-    setVal(qty2,'100');
-    R.negPreview=q(d,'#adjPreview')?(q(d,'#adjPreview').textContent||'').trim():'';
-    if(!click(d,'.modal [data-action^="save-adjust:"]')){ done({error:'tombol Simpan (uji negatif) tidak ada',R:R}); return }
-    step=10; return;
-  }
-  if(step===10){
-    R.negToast=toast(d);
-    R.negModalStillOpen=!!q(d,'#adjMode');
-    R.berasAfterNeg=cell(d,'Beras Uji',2);
-    if(R.negModalStillOpen){ click(d,'.modal [data-action="close-modal"]'); }
+    if(q(d,'.modal [data-opname]')){ if(n>1500) done({error:'modal opname uji negatif tidak bisa ditutup',R:R}); return }
     step=11; return;
   }
   if(step===11){
-    if(q(d,'#adjMode')){ if(n>1400) done({error:'modal uji negatif tidak bisa ditutup',R:R}); return }
     /* --- parsing desimal: ubah ayam 2 → 2,4 --- */
     var tr4=invRow(d,'Ayam Uji');
     var bE2=tr4&&tr4.querySelector('[data-action^="inv-edit:"]');
@@ -455,6 +462,8 @@ else {
 
     /* --- data awal & status --- */
     check(R.heading === 'Persediaan bahan baku', 'halaman Persediaan render: ' + R.heading);
+    check(Array.isArray(R.aksiBtns) && R.aksiBtns.join(',') === 'Ubah,Hapus',
+      'kolom Aksi menyisakan hanya Ubah & Hapus (Stok/Riwayat dihapus): ' + JSON.stringify(R.aksiBtns));
     check(R.nilai === 'Rp 480.000', 'nilai persediaan = Σ(stok × harga) Rp 480.000: ' + R.nilai);
     check(String(R.ayamCell).indexOf('2 kg') === 0, 'stok awal ayam 2 kg: ' + R.ayamCell);
     check(String(R.berasCell).indexOf('10 kg') === 0, 'stok awal beras 10 kg: ' + R.berasCell);
@@ -478,12 +487,12 @@ else {
     check(R.nilaiAfterConv === 'Rp 480.000', 'nilai persediaan TIDAK berubah setelah konversi satuan: ' + R.nilaiAfterConv);
     check(num(R.oilRecipeQty) === 100, 'takaran resep ikut dikonversi 0,1 liter → 100 ml: ' + R.oilRecipeQty + (R.oilRecipeErr ? ' ERR ' + R.oilRecipeErr : ''));
 
-    /* --- penyesuaian stok & pencegahan negatif --- */
+    /* --- koreksi stok lewat opname & pencegahan negatif --- */
     check(String(R.berasAfterAdj).indexOf('8 kg') === 0, 'stok beras 10 − 2 = 8 kg: ' + R.berasAfterAdj + ' | toast: ' + R.adjToast);
-    check(/8 kg/.test(String(R.adjToast)) && /tercatat/.test(String(R.adjToast)), 'toast penyesuaian menyebut stok & riwayat: ' + R.adjToast);
-    check(num(R.adjPreview) === 8, 'pratinjau stok akhir 8 kg: ' + R.adjPreview);
-    check(num(R.negPreview) < 0, 'pratinjau menunjukkan stok minus saat keluar melebihi stok: ' + R.negPreview);
-    check(/melebihi stok/.test(String(R.negToast)), 'keluar 100 kg DITOLAK: ' + R.negToast);
+    check(/Opname tersimpan/.test(String(R.adjToast)), 'toast opname menyebut perubahan tersimpan: ' + R.adjToast);
+    check(num(R.adjPreview) === 8, 'hasil hitung beras terisi 8 kg: ' + R.adjPreview);
+    check(num(R.negPreview) < 0, 'hasil hitung minus diisi pada form: ' + R.negPreview);
+    check(/tidak valid/.test(String(R.negToast)), 'hasil hitung −5 kg DITOLAK: ' + R.negToast);
     check(R.negModalStillOpen === true, 'modal tetap terbuka saat ditolak (data tidak berubah)');
     check(String(R.berasAfterNeg).indexOf('8 kg') === 0, 'stok beras tetap 8 kg setelah penolakan: ' + R.berasAfterNeg);
 

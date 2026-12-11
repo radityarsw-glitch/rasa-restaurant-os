@@ -3650,17 +3650,25 @@ html[data-theme="midnight"] select.bom-cell-in{
 .tbl-fac-note{display:block;font-size:8px;font-style:normal;line-height:1.5;color:var(--muted);
   font-weight:600;margin-top:2px;word-break:break-word}
 .meja-chip .tbl-fac-note{font-size:8px;color:var(--muted-2);font-style:normal;font-weight:600;margin-top:1px}
+/* Biaya tambahan fasilitas meja (Rp) — badge terpisah dari label fasilitas */
+.tbl-fee{
+  display:inline-block;padding:2px 7px;margin-right:5px;border-radius:999px;
+  font:800 8px/1.7 'Plus Jakarta Sans',system-ui,sans-serif;letter-spacing:.4px;
+  background:var(--panel-2);color:var(--ink);border:1px dashed var(--line);vertical-align:middle}
+.tbl-card .tbl-no .tbl-fee,.meja-chip .tbl-fee{display:block;margin:0 0 3px;width:fit-content}
+.booking-menu .booking-fee b{color:var(--ink-soft);font-weight:700}
+.booking-menu .booking-fee span{color:var(--busy)}
 
 /* --- Kelola Meja (modul Reservasi): tambah/hapus meja, kapasitas & fasilitas --- */
 .tbl-manage-hint{margin:0 0 12px;padding:10px 12px;border-radius:10px;font-size:12px;line-height:1.6;
   color:var(--ink-soft);background:var(--panel-2);border:1px solid var(--line)}
 .tbl-manage-head{
-  display:grid;grid-template-columns:86px 104px minmax(120px,1fr) minmax(160px,1.5fr) 70px;gap:10px;
+  display:grid;grid-template-columns:86px 104px minmax(110px,1fr) minmax(150px,1.4fr) 112px 70px;gap:10px;
   padding:0 10px 6px;font:800 10px/1.2 'Plus Jakarta Sans',system-ui,sans-serif;
   letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
 .tbl-manage-list{display:flex;flex-direction:column;gap:8px;max-height:48vh;overflow:auto;padding-right:4px}
 .tbl-manage-row{
-  display:grid;grid-template-columns:86px 104px minmax(120px,1fr) minmax(160px,1.5fr) 70px;gap:10px;
+  display:grid;grid-template-columns:86px 104px minmax(110px,1fr) minmax(150px,1.4fr) 112px 70px;gap:10px;
   align-items:end;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--white)}
 .tbl-manage-row .field{margin:0}
 .tbl-manage-row .field>span{font-size:11px}
@@ -3670,7 +3678,7 @@ html[data-theme="midnight"] select.bom-cell-in{
 @media(max-width:760px){
   .tbl-manage-head{display:none}
   .tbl-manage-row{grid-template-columns:1fr 1fr;align-items:stretch}
-  .tbl-manage-row .field:nth-child(3),.tbl-manage-row .field:nth-child(4){grid-column:1/-1}
+  .tbl-manage-row .field:nth-child(3),.tbl-manage-row .field:nth-child(4),.tbl-manage-row .field:nth-child(5){grid-column:1/-1}
   .tbl-manage-del{grid-column:1/-1;justify-self:start}
 }
 

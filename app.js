@@ -52,6 +52,18 @@ function tableCapacity(no){
    opsional. Keduanya tampil langsung di kartu meja. */
 const tableFacility=no=>{const t=tableMeta(no);return t&&t.facility?String(t.facility):''};
 const tableFacilityNote=no=>{const t=tableMeta(no);return t&&t.note?String(t.note):''};
+/* Biaya tambahan fasilitas meja (opsional, mis. VIP = Rp 10.000) — ikut
+   dihitung ke tagihan reservasi yang memakai meja tersebut. */
+function tableFeeOf(no){
+  const t=tableMeta(no);
+  const f=t&&Number(t.fee)>0?Number(t.fee):0;
+  return isFinite(f)?f:0;
+}
+/* Badge biaya fasilitas untuk kartu meja & chip meja (kosong bila 0) */
+function tableFeeBadge(no){
+  const f=tableFeeOf(no);
+  return f?'<span class="tbl-fee" title="Biaya tambahan fasilitas meja">+'+money(f)+'</span>':'';
+}
 function activeReservations(){
   return (store.reservations||[]).filter(r=>r&&r.status!=='cancelled');
 }
@@ -680,7 +692,7 @@ function tableStatusPanel(){
       if(now>=s.getTime()&&now<resEndMs(r))busy=r;
       else if(!busy&&String(r.date)===today&&s.getTime()>now&&(!upcoming||s.getTime()<resStart(upcoming).getTime()))upcoming=r;
     });
-    return '<div class="meja-chip '+(busy?'busy':'free')+'">'+(t.facility?'<span class="tbl-fac" title="'+esc(String(t.note||'Fasilitas meja'))+'">'+esc(String(t.facility))+'</span>':'')+'<b>Meja '+String(no).padStart(2,'0')+'</b><small>kap. '+cap+' orang</small><span class="tbl-badge '+(busy?'busy':'free')+'">'+(busy?'Sudah dipesan':'Tersedia')+'</span>'+(busy?'<i>'+(busy.name||'Tamu')+' · '+esc(String(busy.time||''))+'</i>':(upcoming?'<i>berikutnya '+esc(String(upcoming.time||''))+'</i>':''))+(t.facility&&t.note?'<i class="tbl-fac-note" title="'+esc(String(t.note))+'">'+esc(String(t.note))+'</i>':'')+'</div>';
+    return '<div class="meja-chip '+(busy?'busy':'free')+'">'+(t.facility?'<span class="tbl-fac" title="'+esc(String(t.note||'Fasilitas meja'))+'">'+esc(String(t.facility))+'</span>':'')+tableFeeBadge(no)+'<b>Meja '+String(no).padStart(2,'0')+'</b><small>kap. '+cap+' orang</small><span class="tbl-badge '+(busy?'busy':'free')+'">'+(busy?'Sudah dipesan':'Tersedia')+'</span>'+(busy?'<i>'+(busy.name||'Tamu')+' · '+esc(String(busy.time||''))+'</i>':(upcoming?'<i>berikutnya '+esc(String(upcoming.time||''))+'</i>':''))+(t.facility&&t.note?'<i class="tbl-fac-note" title="'+esc(String(t.note))+'">'+esc(String(t.note))+'</i>':'')+'</div>';
   }).join('');
   const empty=list.length?'':'<div class="empty-block"><span class="empty-icon">▦</span><b>Belum ada meja</b><small>Tambahkan meja lewat tombol <b>Kelola Meja</b> di atas.</small>'+(window.canPerm('tables','update')?'<button type="button" class="btn btn-primary" data-action="tables-manage">＋ Tambah Meja</button>':'')+'</div>';
   return '<div class="panel" style="margin-bottom:14px"><div class="panel-head"><div><div class="panel-title">Status meja · saat ini</div><div class="panel-caption">Dihitung langsung dari data reservasi — hijau berarti meja siap dipakai, merah berarti sudah dipesan</div></div></div><div class="meja-grid">'+chips+'</div>'+empty+'<div class="meja-legend"><span><i class="dot free"></i> Hijau = Tersedia</span><span><i class="dot busy"></i> Merah = Tidak tersedia / sudah dipesan</span></div></div>';
@@ -701,6 +713,7 @@ function tablesReadDraft(){
     t.no=g('no');t.capacity=g('capacity');
     t.facility=g('facility').slice(0,30);
     t.note=g('note').slice(0,120);
+    t.fee=g('fee').replace(/[^\d]/g,'').slice(0,12);
   });
   return tablesDraft;
 }
@@ -716,11 +729,12 @@ function tablesManageHtml(){
       <label class="field"><span>Kapasitas (orang)</span><input class="input input-sm num-in" data-tbl="capacity" inputmode="numeric" min="1" value="${esc(t.capacity)}" aria-label="Kapasitas meja baris ${i+1}"></label>
       <label class="field"><span>Fasilitas <i class="opt-tag">opsional</i></span><input class="input input-sm" data-tbl="facility" maxlength="30" placeholder="VIP / VVIP / Rooftop" value="${esc(t.facility||'')}" aria-label="Fasilitas meja baris ${i+1}"></label>
       <label class="field"><span>Catatan fasilitas <i class="opt-tag">opsional</i></span><input class="input input-sm" data-tbl="note" maxlength="120" placeholder="Apa yang didapat tamu dari fasilitas ini" value="${esc(t.note||'')}" aria-label="Catatan fasilitas meja baris ${i+1}"></label>
+      <label class="field"><span>Biaya fasilitas (Rp) <i class="opt-tag">opsional</i></span><input class="input input-sm num-in" data-tbl="fee" inputmode="numeric" min="0" placeholder="0" value="${esc(t.fee||'')}" aria-label="Biaya tambahan fasilitas meja baris ${i+1}"></label>
       <button type="button" class="link-btn danger-link tbl-manage-del" data-action="tables-del:${i}" aria-label="Hapus meja baris ${i+1}">Hapus</button>
     </div>`).join('');
   return `<div class="modal-head"><span class="provider-mark" style="--pm:#a97c2c">▦</span><div><b>Kelola Meja</b><small>Tambah / hapus meja, atur kapasitas &amp; fasilitas — tersimpan otomatis</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>
-    <div class="tbl-manage-hint">Isian <b>Fasilitas</b> dan <b>Catatan fasilitas</b> bersifat opsional dan bebas teks (mis. fasilitas <b>VVIP</b> dengan catatan <b>Privasi penuh, pelayan khusus</b>) — keduanya langsung tampil di kartu meja.</div>
-    <div class="tbl-manage-head"><span>No. meja</span><span>Kapasitas</span><span>Fasilitas</span><span>Catatan fasilitas</span><span></span></div>
+    <div class="tbl-manage-hint">Isian <b>Fasilitas</b>, <b>Catatan fasilitas</b> dan <b>Biaya fasilitas</b> bersifat opsional — fasilitas &amp; catatan bebas teks (mis. fasilitas <b>VVIP</b> dengan catatan <b>Privasi penuh, pelayan khusus</b>) dan langsung tampil di kartu meja, sedangkan biaya (mis. <b>10000</b> = Rp 10.000) otomatis ditambahkan ke tagihan reservasi meja tersebut.</div>
+    <div class="tbl-manage-head"><span>No. meja</span><span>Kapasitas</span><span>Fasilitas</span><span>Catatan fasilitas</span><span>Biaya fasilitas</span><span></span></div>
     <div class="tbl-manage-list">${rows||'<div class="empty-state">Belum ada meja — klik <b>＋ Tambah meja</b> untuk memulai.</div>'}</div>
     <div class="tbl-manage-foot"><button type="button" class="btn btn-sm" data-action="tables-add"><span class="btn-icon">＋</span> Tambah meja</button>
       <span class="hint-inline">${list.length} meja terdaftar · nomor meja yang sudah dipakai reservasi tidak boleh dihapus</span></div>
@@ -728,7 +742,7 @@ function tablesManageHtml(){
 }
 function openTablesManage(){
   if(!window.canPerm('tables','update')){toast('Role Anda tidak punya izin mengelola meja.');return}
-  tablesDraft=tablesMaster().map(t=>({no:String(t.no),capacity:String(t.capacity||4),facility:String(t.facility||''),note:String(t.note||'')}));
+  tablesDraft=tablesMaster().map(t=>({no:String(t.no),capacity:String(t.capacity||4),facility:String(t.facility||''),note:String(t.note||''),fee:String(t.fee>0?Number(t.fee):'')}));
   openModal(tablesManageHtml(),{wide:true});
 }
 function tablesRedraw(){
@@ -739,7 +753,7 @@ function tablesRedraw(){
 function tablesAdd(){
   tablesReadDraft();
   if(!Array.isArray(tablesDraft))tablesDraft=[];
-  tablesDraft.push({no:String(tablesNextNo()),capacity:'4',facility:'',note:''});
+  tablesDraft.push({no:String(tablesNextNo()),capacity:'4',facility:'',note:'',fee:''});
   tablesRedraw();
 }
 function tablesDel(i){
@@ -772,8 +786,12 @@ function tablesSave(){
     const row={no:no,capacity:cap};
     const fac=String(t.facility||'').trim().slice(0,30);
     const note=String(t.note||'').trim().slice(0,120);
+    const feeRaw=String(t.fee==null?'':t.fee).replace(/[^\d]/g,'');
+    const fee=feeRaw?parseInt(feeRaw,10):0;
+    if(!isFinite(fee)||fee<0||fee>1000000000){toast('Biaya fasilitas meja '+no+' tidak valid (angka 0 – 1.000.000.000).');return}
     if(fac)row.facility=fac;
     if(note)row.note=note;
+    if(fee)row.fee=fee;
     clean.push(row);
   }
   const before=JSON.stringify(store.tables||[]);
@@ -1821,8 +1839,10 @@ function inventoryPage(){
   const rows=store.inventory.length?store.inventory.map(x=>{
     const st=invStatus(x);
     const acts=[];
-    if(canWrite)acts.push('<button class="link-btn" data-action="inv-adjust:'+esc(String(x.id))+'">Stok</button><button class="link-btn" data-action="inv-edit:'+esc(String(x.id))+'">Ubah</button>');
-    acts.push('<button class="link-btn" data-action="inv-log-of:'+esc(String(x.id))+'">Riwayat</button>');
+    /* Kolom Aksi sengaja ringkas: hanya Ubah & Hapus. Koreksi stok lewat
+       "◎ Stok opname" di judul, riwayat lewat " Riwayat stok" di judul —
+       dua tombol lama (Stok & Riwayat per baris) dihapus karena redundan. */
+    if(canWrite)acts.push('<button class="link-btn" data-action="inv-edit:'+esc(String(x.id))+'">Ubah</button>');
     if(canDelete)acts.push('<button class="link-btn danger-link" data-action="inv-del:'+esc(String(x.id))+'">Hapus</button>');
     const conv=convLabel(x.stock,x.unit);
     return `<tr><td><b>${esc(x.name)}</b>${invExpiryCell(x)}</td>
@@ -2750,7 +2770,6 @@ function recipesListHtml(){
 
   return `${heading('Resep & Bill of Materials','Atur takaran bahan baku per produk (gr, ml, pcs), hitung HPP &amp; margin laba otomatis secara real-time, tampilkan resep di Dapur, dan potong stok bahan baku otomatis saat dipesan.',
     (canWrite?'<button class="btn btn-primary" data-action="recipe-new"><span class="btn-icon">＋</span> Tambah Resep</button>':'')+
-    (window.canPerm('inventory','create')?'<button class="btn" data-action="inv-add"><span class="btn-icon">＋</span> Bahan baru</button>':'')+
     '<button class="btn" data-page="inventory">Persediaan →</button>')}
   <div class="stats-grid">
     ${stat('Resep per varian',withRec.length+' / '+enriched.length,'baris resep (produk × varian)','✓',(enriched.length-withRec.length)+' belum diatur')}
@@ -4806,6 +4825,8 @@ function loadStore(){try{const raw=localStorage.getItem(STORE_KEY);if(!raw)retur
         const o={no:Number(t.no),capacity:Number(t.capacity)>0?Number(t.capacity):4};
         if(t.facility)o.facility=String(t.facility).slice(0,30);
         if(t.note)o.note=String(t.note).slice(0,120);
+        const fee=Number(t.fee);
+        if(fee>0)o.fee=Math.min(1e9,Math.round(fee));
         return o;
       })
     :DEFAULT_TABLES.map(t=>Object.assign({},t));
@@ -5214,7 +5235,9 @@ function resTotals(r){
   const pct=Number(r&&r.servicePct)>0?Number(r.servicePct):0;
   const svc=Math.round(sub*pct/100);
   const dep=Number(r&&r.deposit)>0?Number(r.deposit):0;
-  return {sub:sub,svc:svc,dep:dep,total:sub+svc,rest:Math.max(0,sub+svc-dep)};
+  /* Biaya tambahan fasilitas meja (VIP/VVIP/…) ikut menambah tagihan */
+  const fac=tableFeeOf(r&&r.table);
+  return {sub:sub,svc:svc,dep:dep,fac:fac,total:sub+svc+fac,rest:Math.max(0,sub+svc+fac-dep)};
 }
 function endTimeOf(r){
   const e=resEndMs(r);
@@ -5230,7 +5253,11 @@ function bookingCard(r){
      role yang hanya membaca tidak melihat tombol yang pasti ditolak. */
   const canEdit=window.canPerm('reservations','update');
   const acc=canEdit&&(!cancelled&&r.status!=='ready')?'<button class="btn btn-add" data-action="toggle-dp:'+rid+'" title="Acc pembayaran DP tamu" aria-label="Acc DP '+esc(r.name)+'">✓ Acc DP</button>':'';
-  const menu=(r.order&&r.order.length)?'<ul class="booking-menu">'+r.order.map(i=>'<li>'+i.qty+'× '+esc(i.name)+'<span>'+money(i.price*i.qty)+'</span></li>').join('')+
+  const hasMenu=!!(r.order&&r.order.length);
+  const facName=tableFacility(r.table);
+  const menu=(hasMenu||t.fac)?'<ul class="booking-menu">'+
+    (hasMenu?r.order.map(i=>'<li>'+i.qty+'× '+esc(i.name)+'<span>'+money(i.price*i.qty)+'</span></li>').join(''):'')+
+    (t.fac?'<li class="booking-fee"><b>Biaya fasilitas meja'+(facName?' · '+esc(facName):'')+'</b><span>'+money(t.fac)+'</span></li>':'')+
     '<li class="booking-total"><b>Total estimasi</b><span>'+money(t.total)+'</span></li>'+
     (t.dep?'<li class="booking-total dim"><b>Uang muka (DP)</b><span>− '+money(t.dep)+'</span></li>':'')+'</ul>':'';
   const hist=(r.history&&r.history.length)?'<small class="booking-hist">↻ Diubah '+r.history.length+' kali · terakhir: '+esc(r.history[r.history.length-1].note||'diperbarui')+'</small>':'';
@@ -5366,7 +5393,7 @@ function resTblGridHtml(){
     const fac=t.facility?('<span class="tbl-fac" title="'+esc(String(t.note||('Fasilitas Meja '+no)))+'">'+esc(String(t.facility))+'</span>'):'';
     const facNote=(t.facility&&t.note)?('<i class="tbl-fac-note" title="'+esc(String(t.note))+'">'+esc(String(t.note))+'</i>'):'';
     return '<button type="button" class="'+cls+'" data-action="res-pick-table:'+no+'" aria-pressed="'+(selected?'true':'false')+'"'+((capShort||st.busy)?' disabled':'')+'>'+
-      '<span class="tbl-no">'+fac+'Meja '+String(no).padStart(2,'0')+'</span>'+
+      '<span class="tbl-no">'+fac+tableFeeBadge(no)+'Meja '+String(no).padStart(2,'0')+'</span>'+
       '<span class="tbl-meta">Kapasitas '+cap+' orang</span>'+
       '<span class="tbl-badge '+badgeCls+'">'+badge+'</span>'+when+facNote+
       '</button>';
@@ -5381,20 +5408,26 @@ function resShowWarn(msg){
 /* ---------- Ringkasan pesanan & rincian biaya ---------- */
 function resSumHtml(){
   const lines=resDraftLines();
-  if(!lines.length){
-    return '<div class="res-sum is-empty"><span>Belum ada menu dipilih — pilih makanan atau minuman di bagian Pilih Menu.</span></div>';
-  }
   const sub=lines.reduce((n,l)=>n+l.price*l.qty,0);
   const pct=Number(resDraft&&resDraft.servicePct)>0?Number(resDraft.servicePct):0;
   const svc=Math.round(sub*pct/100);
   const dep=Math.max(0,Number(resDraft&&resDraft.deposit)||0);
+  /* Biaya tambahan fasilitas meja (VIP/VVIP/…) — mengikuti meja yang dipilih */
+  const facTable=resDraft?resDraft.table:null;
+  const fac=tableFeeOf(facTable);
+  const facName=tableFacility(facTable);
+  const total=sub+svc+fac;
+  if(!lines.length&&!fac){
+    return '<div class="res-sum is-empty"><span>Belum ada menu dipilih — pilih makanan atau minuman di bagian Pilih Menu.</span></div>';
+  }
   return '<div class="res-sum">'+
-    '<div class="res-form-title" style="margin-bottom:6px">Menu Pesanan</div>'+
-    lines.map(l=>'<div class="res-sum-line item"><span>'+esc(l.name)+' <i class="res-sum-qty">×'+l.qty+'</i></span><b>'+money(l.price*l.qty)+'</b></div>').join('')+
-    '<div class="res-sum-line"><span>Subtotal menu</span><b>'+money(sub)+'</b></div>'+
+    (lines.length?'<div class="res-form-title" style="margin-bottom:6px">Menu Pesanan</div>'+
+      lines.map(l=>'<div class="res-sum-line item"><span>'+esc(l.name)+' <i class="res-sum-qty">×'+l.qty+'</i></span><b>'+money(l.price*l.qty)+'</b></div>').join('')+
+      '<div class="res-sum-line"><span>Subtotal menu</span><b>'+money(sub)+'</b></div>':'')+
     (svc?'<div class="res-sum-line fee"><span>Service charge ('+pct+'%)</span><b>'+money(svc)+'</b></div>':'')+
-    '<div class="res-sum-line grand"><span>Total Estimasi</span><b>'+money(sub+svc)+'</b></div>'+
-    (dep?'<div class="res-sum-line fee"><span>Uang muka (DP)</span><b>− '+money(dep)+'</b></div><div class="res-sum-line"><span>Sisa tagihan saat datang</span><b>'+money(Math.max(0,sub+svc-dep))+'</b></div>':'')+
+    (fac?'<div class="res-sum-line fee"><span>Biaya fasilitas meja'+(facName?' · '+esc(facName):'')+'</span><b>'+money(fac)+'</b></div>':'')+
+    '<div class="res-sum-line grand"><span>Total Estimasi</span><b>'+money(total)+'</b></div>'+
+    (dep?'<div class="res-sum-line fee"><span>Uang muka (DP)</span><b>− '+money(dep)+'</b></div><div class="res-sum-line"><span>Sisa tagihan saat datang</span><b>'+money(Math.max(0,total-dep))+'</b></div>':'')+
     '</div>';
 }
 function resSumRefresh(){
@@ -5450,6 +5483,8 @@ function resPickTable(no){
     el.setAttribute('aria-pressed',on?'true':'false');
   });
   const w=document.getElementById('resWarn');if(w)w.innerHTML='';
+  /* ringkasan biaya ikut diperbarui: meja baru bisa membawa biaya fasilitas */
+  resSumRefresh();
 }
 /* ---------- Formulir reservasi (modal lebar: meja + menu + biaya) ---------- */
 function resFormHtml(editingRec){
@@ -5525,7 +5560,9 @@ function resConfirmHtml(d,cap,start,end){
   const lines=resDraftLines();
   const sub=lines.reduce((n,l)=>n+l.price*l.qty,0);
   const svc=Math.round(sub*(Number(d.servicePct)>0?Number(d.servicePct):0)/100);
-  const total=sub+svc;
+  const fac=tableFeeOf(d&&d.table);
+  const facName=tableFacility(d&&d.table);
+  const total=sub+svc+fac;
   const dep=Math.max(0,Number(d.deposit)||0);
   const menuHtml=lines.length
     ?'<ul class="res-confirm-menu">'+lines.map(l=>'<li><span>'+esc(l.name)+' <i>×'+l.qty+'</i></span><b>'+money(l.price*l.qty)+'</b></li>').join('')+'</ul>'
@@ -5549,6 +5586,7 @@ function resConfirmHtml(d,cap,start,end){
   '<div class="res-sum confirm">'+
     '<div class="res-sum-line"><span>Subtotal menu</span><b>'+money(sub)+'</b></div>'+
     (svc?'<div class="res-sum-line fee"><span>Service charge ('+(Number(d.servicePct)||0)+'%)</span><b>'+money(svc)+'</b></div>':'')+
+    (fac?'<div class="res-sum-line fee"><span>Biaya fasilitas meja'+(facName?' · '+esc(facName):'')+'</span><b>'+money(fac)+'</b></div>':'')+
     '<div class="res-sum-line grand"><span>Estimasi Total</span><b>'+money(total)+'</b></div>'+
     (dep?'<div class="res-sum-line fee"><span>Uang muka (DP)</span><b>− '+money(dep)+'</b></div><div class="res-sum-line"><span>Sisa tagihan saat datang</span><b>'+money(Math.max(0,total-dep))+'</b></div>':'')+
   '</div></div>'+

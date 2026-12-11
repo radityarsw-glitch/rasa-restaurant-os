@@ -115,6 +115,7 @@ var iv=setInterval(function(){
     if(!hasSeed){ if(n>700){done({error:'baris resep Cappucino belum termuat',n:n,rows:seedRows.length,toast:toast(d)});} return }
     var body=(d.body.textContent||'');
     R.hasInputCepat=body.indexOf('Input cepat')>=0;
+    R.hasBahanBaru=body.indexOf('Bahan baru')>=0;
     R.variantRows=['Cappucino (Normal)','Cappucino (Small)','Cappucino (Large)'].map(function(name){
       var rows=all(d,'tbody tr');
       for(var i=0;i<rows.length;i++){if((rows[i].textContent||'').indexOf(name)>=0)return name}
@@ -171,6 +172,7 @@ var iv=setInterval(function(){
     R.tbl={rows:all(d,'.tbl-manage-row').length,
       facility:all(d,'[data-tbl="facility"]').length,
       note:all(d,'[data-tbl="note"]').length,
+      fee:all(d,'[data-tbl="fee"]').length,
       hasAdd:!!q(d,'[data-action="tables-add"]'),
       hasSave:!!q(d,'[data-action="tables-save"]')};
     if(!click(d,'[data-action="tables-add"]')){done({error:'tombol Tambah meja tidak ada',R:R});return}
@@ -184,6 +186,9 @@ var iv=setInterval(function(){
     var first=rows2[0];
     if(!setVal(q(first,'[data-tbl="facility"]'),'VIP')){done({error:'input fasilitas tidak ada',R:R});return}
     if(!setVal(q(first,'[data-tbl="note"]'),'Privasi penuh, pelayan khusus')){done({error:'input catatan fasilitas tidak ada',R:R});return}
+    if(!setVal(q(first,'[data-tbl="fee"]'),'10000')){done({error:'input biaya fasilitas tidak ada',R:R});return}
+    R.feeTableNo=Number(String((q(first,'[data-tbl="no"]')||{}).value||'').replace(/\D/g,''));
+    R.saveN=n;
     if(!click(d,'[data-action="tables-save"]')){done({error:'tombol Simpan Meja tidak ada',R:R});return}
     step=6;return;
   }
@@ -194,6 +199,8 @@ var iv=setInterval(function(){
     R.toast=toast(d);
     R.facBadges=all(d,'.tbl-fac').map(function(e){return (e.textContent||'').trim()});
     R.facNotes=all(d,'.tbl-fac-note').map(function(e){return (e.textContent||'').trim()});
+    R.feeBadges=all(d,'.tbl-fee').map(function(e){return (e.textContent||'').trim()});
+    try{ R.resTot=f.contentWindow.resTotals({table:R.feeTableNo,order:[]}); }catch(e){ R.resTotErr=String(e) }
     R.mejaChipsAfter=all(d,'.meja-chip').length;
     try{var s=JSON.parse(f.contentWindow.localStorage.getItem('restaurant-os:v1'));
       R.tables=(s&&s.tables||[]).slice(0,3);}catch(e){R.tablesErr=String(e)}
@@ -219,6 +226,9 @@ var iv=setInterval(function(){
       total:(q(d,'.sales-total')?q(d,'.sales-total').getAttribute('data-count')||q(d,'.sales-total').textContent||'':'').trim(),
       transaksi:(q(d,'.sales-change')?q(d,'.sales-change').textContent||'':'').trim()
     };
+    /* beri waktu push sinkronisasi (debounce 1,5 dtk) supaya master meja
+       benar-benar terkirim ke server sebelum halaman uji ditutup */
+    if(n-(R.saveN||0)<16)return;
     done(R);return;
   }
 if(n%20===0){try{document.getElementById('out').textContent='PROGRESS step='+step+' n='+n}catch(e){}}
@@ -272,6 +282,7 @@ if (!m) {
     check(R.editNormal === true && R.editSmall === true && R.editLarge === true,
       'tiap varian (Normal/Small/Large) punya tombol edit sendiri: ' + R.editNormal + '/' + R.editSmall + '/' + R.editLarge);
     check(R.hasInputCepat === false, 'daftar tanpa "Input cepat": ' + R.hasInputCepat);
+    check(R.hasBahanBaru === false, 'daftar tanpa tombol "＋ Bahan baru": ' + R.hasBahanBaru);
 
     /* ---- poin 6: Kelola Meja + fasilitas ---- */
     check(R.manageBtn === true && /Kelola Meja/.test(R.manageBtnText || ''), 'tombol "Kelola Meja" di judul Reservasi: ' + R.manageBtnText);
@@ -284,6 +295,22 @@ if (!m) {
     check((R.facNotes || []).join(' ').indexOf('Privasi penuh') >= 0, 'catatan fasilitas tampil di kartu meja: ' + JSON.stringify(R.facNotes));
     check(Array.isArray(R.tables) && R.tables[0] && R.tables[0].facility === 'VIP' &&
       /Privasi penuh/.test(R.tables[0].note || ''), 'fasilitas & catatan tersimpan di data meja: ' + JSON.stringify(R.tables));
+
+    /* ---- poin 4: biaya tambahan fasilitas meja ---- */
+    check(R.tbl && R.tbl.fee === R.tbl.rows,
+      'setiap baris Kelola Meja punya kolom "Biaya fasilitas": ' + JSON.stringify(R.tbl));
+    check(Array.isArray(R.feeBadges) && R.feeBadges.join(' ').indexOf('Rp 10.000') >= 0,
+      'badge biaya fasilitas tampil di kartu meja: ' + JSON.stringify(R.feeBadges));
+    check(Array.isArray(R.tables) && R.tables[0] && Number(R.tables[0].fee) === 10000,
+      'biaya fasilitas tersimpan di data meja: ' + JSON.stringify(R.tables));
+    check(R.resTot && Number(R.resTot.fac) === 10000 && Number(R.resTot.total) === 10000,
+      'biaya fasilitas ikut menambah tagihan reservasi: ' + JSON.stringify(R.resTot) + (R.resTotErr ? ' ERR ' + R.resTotErr : ''));
+
+    /* ---- poin 3: master meja ikut sinkron ke server (terbaca perangkat lain) ---- */
+    const syncRes = await call('GET', '/api/data', null, otok);
+    const syncTbl = syncRes.data && syncRes.data.payload && syncRes.data.payload.tables;
+    check(Array.isArray(syncTbl) && syncTbl[0] && syncTbl[0].facility === 'VIP' && Number(syncTbl[0].fee) === 10000,
+      'fasilitas & biaya meja terkirim ke server (sinkron antar perangkat): ' + JSON.stringify(Array.isArray(syncTbl) ? syncTbl.slice(0, 1) : syncTbl));
 
     /* ---- poin 2: grafik Tren penjualan jadi LINE CHART & akurat per jam ---- */
     check(R.chart && R.chart.hasLine === true, 'grafik memakai garis (line): ' + JSON.stringify(R.chart && R.chart.hasLine));
