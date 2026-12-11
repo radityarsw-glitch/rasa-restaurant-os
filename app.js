@@ -135,24 +135,39 @@ function receiptBtn(id){
 }
 function tableRows(rows){return rows.map(o=>`<tr><td>${o.id}<span class="subcell">${o.guest}</span></td><td>${o.items}</td><td class="method">${o.type}</td><td>${o.total}</td><td><span class="status ${o.cls}">${o.status}</span></td><td>${o.time}</td><td class="col-receipt">${receiptBtn(o.id)}</td></tr>`).join('')}
 function orderTable(rows=orders){const body=rows.length?tableRows(rows):'<tr><td colspan="7" class="empty-state">Belum ada pesanan — daftar kosong.</td></tr>';return `<div class="panel orders-panel"><div class="panel-head"><div><div class="panel-title">Pesanan terbaru</div><div class="panel-caption">Order QR dan POS yang masuk hari ini</div></div><button class="link-btn" data-page="orders">Lihat semua →</button></div><div class="table-wrap"><table><thead><tr><th>ID Pesanan</th><th>Item</th><th>Channel</th><th>Total</th><th>Status</th><th>Waktu</th><th>Aksi</th></tr></thead><tbody>${body}</tbody></table></div></div>`}
-/* ---------- Tren penjualan ----------
-   Titik grafik dihitung dari data pesanan per jam (08.00–20.00), garis putus-putus
-   = rata-rata penjualan per jam, dan sumbu-Y mengikuti nilai tertinggi (bukan
-   angka tetap). Karena itu grafik selalu "bergerak" mengikuti data terbaru. */
-const CHART_START=8,CHART_END=20,CHART_W=600,CHART_H=125;
+/* ---------- Tren penjualan (LINE CHART) ----------
+   Titik dihitung dari TIMESTAMP ASLI pesanan (o.at) yang dibagi per jam, jadi
+   akurat mengikuti jam & tanggal yang berlaku — bukan teks jam yang bisa salah
+   tanggal. Sumbu-X mengikuti rentang jam valid (jam pesanan pertama → jam
+   sekarang, dengan penanda "sekarang"), garis putus-putus = rata-rata penjualan
+   per jam pada rentang itu, dan sumbu-Y mengikuti nilai tertinggi. */
+const CHART_W=600,CHART_H=125;
+function orderHourToday(o){
+  if(!o||o.cls==='cancelled')return null;
+  const at=Number(o.at);
+  if(isFinite(at)&&at>0){
+    const d=new Date(at);
+    /* pesanan hari lain tidak ikut tren hari ini */
+    if(isNaN(d.getTime())||dayKey(d)!==dayKey())return null;
+    return d.getHours();
+  }
+  /* cadangan untuk data lama tanpa timestamp: pakai teks jam hanya bila harinya hari ini */
+  if(o.day&&String(o.day)!==dayKey())return null;
+  const m=/(\d{1,2}):(\d{2})/.exec(String(o.time||''));
+  if(!m)return null;
+  const h=parseInt(m[1],10);
+  return (isFinite(h)&&h>=0&&h<=23)?h:null;
+}
 function salesSeries(){
-  const n=CHART_END-CHART_START+1;
-  const buckets=[];
-  for(let i=0;i<n;i++)buckets.push(0);
-  historyOrders().filter(o=>o.cls!=='cancelled').forEach(o=>{
-    const m=/(\d{1,2}):(\d{2})/.exec(String(o.time||''));
-    if(!m)return;
-    let h=parseInt(m[1],10);
-    if(!isFinite(h))return;
-    h=Math.max(CHART_START,Math.min(CHART_END,h));
-    buckets[h-CHART_START]+=parseRp(o.total);
+  const hours=[];
+  for(let h=0;h<24;h++)hours.push({h:h,sales:0,count:0});
+  historyOrders().forEach(o=>{
+    const hh=orderHourToday(o);
+    if(hh==null)return;
+    hours[hh].sales+=parseRp(o.total);
+    hours[hh].count++;
   });
-  return buckets;
+  return hours;
 }
 function shortMoney(v){
   if(v>=1000000){const j=v/1000000;return (j%1?j.toFixed(1).replace('.',','):j)+' jt'}
@@ -179,28 +194,58 @@ function smoothPath(pts){
 function chart(){
   const sales=salesTotal();
   const count=liveOrders().length;
-  const series=salesSeries();
-  const peak=Math.max.apply(null,series);
-  const top=niceCeil(count?Math.max(1,peak):500000);   /* skala tetap wajar saat data masih kosong */
-  const avg=series.reduce((n,v)=>n+v,0)/series.length;
-  const xOf=i=>i/(series.length-1)*CHART_W;
+  const hours=salesSeries();
+  const todayCount=hours.reduce((n,x)=>n+x.count,0);
+  const nowH=new Date().getHours();
+  const withData=hours.filter(x=>x.count>0);
+  /* Rentang jam yang berlaku: dari jam pesanan pertama sampai jam SEKARANG —
+     bila masih ada pesanan melewati jam sekarang, sumbu ikut sampai jam terakhir. */
+  let from,to;
+  if(withData.length){
+    from=Math.min(withData[0].h,nowH);
+    to=Math.max(withData[withData.length-1].h,nowH);
+  }else{
+    from=Math.max(0,Math.min(8,nowH));   /* belum ada data — mulai dari 08.00 */
+    to=nowH;
+  }
+  from=Math.max(0,Math.min(23,from));
+  to=Math.max(0,Math.min(23,to));
+  if(to-from<3){ /* rentang terlalu sempit — lebarkan agar tetap terbaca */
+    from=Math.max(0,Math.min(from-1,20));
+    to=Math.min(23,Math.max(to+1,from+3));
+  }
+  const span=Math.max(1,to-from);
+  const vals=[];for(let h=from;h<=to;h++)vals.push(hours[h].sales);
+  const peak=Math.max.apply(null,vals);
+  const top=niceCeil(todayCount?Math.max(1,peak):500000);   /* skala tetap wajar saat data masih kosong */
+  const avg=vals.reduce((n,v)=>n+v,0)/vals.length;
+  const xOf=h=>((h-from)/span)*CHART_W;
   const yOf=v=>CHART_H-6-(v/top)*(CHART_H-14);
-  const pts=series.map((v,i)=>({x:xOf(i),y:yOf(v)}));
+  const pts=[];for(let h=from;h<=to;h++)pts.push({x:xOf(h),y:yOf(hours[h].sales),h:h,v:hours[h].sales,c:hours[h].count});
   const line=smoothPath(pts);
-  const area=line+' L'+CHART_W+' '+CHART_H+' L0 '+CHART_H+' Z';
   const grid=[top,top*.75,top*.5,top*.25].map(v=>'<div class="gridline"><span>'+shortMoney(v)+'</span></div>').join('');
-  const labels=['08.00','10.00','12.00','14.00','16.00','18.00','20.00'].map(t=>'<span>'+t+'</span>').join('');
-  const half=Math.floor(series.length/2);
-  const early=series.slice(0,half).reduce((n,v)=>n+v,0);
-  const late=series.slice(-half).reduce((n,v)=>n+v,0);
+  const hh=h=>String(h).padStart(2,'0')+'.00';
+  const midH=Math.round((from+to)/2);
+  const nowIn=nowH>=from&&nowH<=to;   /* jam berlaku ikut ditandai pada sumbu */
+  const labelH=[from,midH,to].concat(nowIn?[nowH]:[]).filter((v,i,a)=>a.indexOf(v)===i).sort((a,b)=>a-b);
+  const labels=labelH.map(h=>'<span>'+hh(h)+(h===nowH?' · sekarang':'')+'</span>').join('');
+  /* penanda waktu sekarang pada sumbu jam */
+  const nowX=nowIn?xOf(nowH):0;
+  const nowLine=nowIn?`<line class="chart-now" x1="${nowX.toFixed(2)}" y1="0" x2="${nowX.toFixed(2)}" y2="${CHART_H}"/>`:'';
+  const dots=pts.filter(p=>p.c>0).map(p=>`<circle class="dot-today" r="3.2" cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}"><title>${hh(p.h)} · ${money(p.v)} · ${p.c} transaksi</title></circle>`).join('');
+  const nowDot=nowIn?`<circle class="dot-now" r="3" cx="${nowX.toFixed(2)}" cy="${yOf(hours[nowH].sales).toFixed(2)}"/>`:'';
+  const half=Math.max(1,Math.floor(vals.length/2));
+  const early=vals.slice(0,half).reduce((n,v)=>n+v,0);
+  const late=vals.slice(-half).reduce((n,v)=>n+v,0);
   let trendTxt='Menunggu data',trendCls='is-muted';
-  if(count&&early===0&&late===0){trendTxt='Belum ada jam 08–20';trendCls='is-muted'}
-  else if(count&&early===0){trendTxt='↗ Mulai terisi';trendCls='is-up'}
-  else if(count){const pct=Math.round((late-early)/early*100);
+  if(!todayCount){trendTxt='Belum ada transaksi hari ini';trendCls='is-muted'}
+  else if(early===0&&late===0){trendTxt='Belum ada penjualan';trendCls='is-muted'}
+  else if(early===0){trendTxt='↗ Mulai terisi';trendCls='is-up'}
+  else{const pct=Math.round((late-early)/early*100);
     trendTxt=(pct>=0?'↗ Naik ':'↘ Turun ')+Math.abs(pct)+'%';
     trendCls=pct<0?'is-warn':'is-up'}
-  const last=pts[pts.length-1];
-  return `<div class="panel"><div class="panel-head"><div><div class="panel-title">Tren penjualan</div><div class="panel-caption">Penjualan per jam — ikut berubah mengikuti data pesanan</div></div><div class="legend"><span><i></i>Hari ini</span><span><i></i>Rata-rata / jam</span></div></div><div class="sales-summary"><div class="sales-total" data-count="${sales}">${money(sales)}</div><div class="sales-change">${count} transaksi</div><span class="chart-trend ${trendCls}">${trendTxt}</span></div><div class="chart${count?'':' is-empty'}"><div class="chart-grid">${grid}</div><svg viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="none" role="img" aria-label="Grafik penjualan per jam"><defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#c9a24b" stop-opacity=".2"/><stop offset="1" stop-color="#c9a24b" stop-opacity="0"/></linearGradient></defs><path class="area-today" d="${area}" fill="url(#fill)"/>${count?`<path class="line-avg" d="M0 ${yOf(avg).toFixed(2)} L${CHART_W} ${yOf(avg).toFixed(2)}" fill="none" stroke="#e6d5b4" stroke-width="2" vector-effect="non-scaling-stroke" stroke-dasharray="5 5"/>`:''}<path class="line-today" d="${line}" fill="none" stroke="#a97c2c" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>${count?`<circle class="dot-today" r="3.4" cx="${Math.max(0,last.x-4.5)}" cy="${last.y.toFixed(2)}"/>`:''}</svg><div class="chart-days">${labels}</div>${count?'':'<div class="chart-empty">Belum ada transaksi — grafik akan terisi otomatis saat pesanan masuk.</div>'}</div></div>`;
+  const svg=`<svg viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="none" role="img" aria-label="Grafik penjualan per jam hari ini">${nowLine}${todayCount?`<path class="line-avg" d="M0 ${yOf(avg).toFixed(2)} L${CHART_W} ${yOf(avg).toFixed(2)}" fill="none" stroke="#e6d5b4" stroke-width="2" vector-effect="non-scaling-stroke" stroke-dasharray="5 5"/>`:''}<path class="line-today" d="${line}" fill="none" stroke="#a97c2c" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>${dots}${nowDot}</svg>`;
+  return `<div class="panel"><div class="panel-head"><div><div class="panel-title">Tren penjualan</div><div class="panel-caption">Penjualan per jam hari ini — dihitung dari waktu pesanan yang berlaku</div></div><div class="legend"><span><i></i>Hari ini</span><span><i class="lg-avg"></i>Rata-rata / jam</span><span><i class="lg-now"></i>Sekarang</span></div></div><div class="sales-summary"><div class="sales-total" data-count="${sales}">${money(sales)}</div><div class="sales-change">${count} transaksi</div><span class="chart-trend ${trendCls}">${trendTxt}</span></div><div class="chart${todayCount?'':' is-empty'}"><div class="chart-grid">${grid}</div>${svg}<div class="chart-days">${labels}</div>${todayCount?'':'<div class="chart-empty">Belum ada transaksi hari ini — grafik akan terisi otomatis saat pesanan masuk.</div>'}</div></div>`;
 }
 /* Animasi: garis "terbuka" dari kiri ke kanan tiap kali grafik dirender,
    lalu angka total penjualan ikut berhitung naik mengikuti data. */
@@ -2315,13 +2360,13 @@ function bumpRecipeVersion(ver){
   if(!m)return 'v1.1';
   return 'v'+m[1]+'.'+(parseInt(m[2],10)+1);
 }
-function defaultVariantLabel(p){
-  const vs=(p&&p.variants)||[];
-  if(vs.length)return variantName(vs[0]);
-  return 'Reguler';
+function defaultVariantLabel(){
+  /* label untuk resep TANPA varian = "Normal" */
+  return 'Normal';
 }
-/* Varian yang dipakai saat studio dibuka tanpa varian tertentu */
-const defaultVariantFor=p=>{const vs=recipeVariantNames(p);return vs.length?vs[0]:''};
+/* Varian bawaan studio saat membuka tanpa varian tertentu = "Normal"
+   (resep umum produk, disimpan tanpa field variant) */
+const defaultVariantFor=()=>'';
 function initRecipeDraft(pid,variant,seed){
   const p=productById(pid);
   if(!p)return null;
@@ -2331,7 +2376,9 @@ function initRecipeDraft(pid,variant,seed){
   const exact=recipesOfPid(pid).find(r=>String(r.variant||'')===v)||null;
   let src=exact||null;
   if(!src&&seed)src=seed;
-  if(!src)src=recipeOfVariant(pid,v);
+  /* varian "Normal" (kosong) TIDAK mewarisi resep varian lain — bila resep
+     umumnya belum ada, studio mulai kosong agar tidak menyalin resep Small/Large. */
+  if(!src&&v)src=recipeOfVariant(pid,v);
   const r=src;
   const items=(r&&r.items?r.items.map(it=>{
     const o={qty:Number(it.qty)||0};
@@ -2347,7 +2394,7 @@ function initRecipeDraft(pid,variant,seed){
     pid:String(pid),
     variant:v,
     sku:String((r&&r.sku)||(p.sku)||autoSkuFor(p.name)),
-    variantLabel:v?String(v):String((r&&r.variantLabel)||defaultVariantLabel(p)),
+    variantLabel:v?String(v):'Normal',
     simVariant:v||'',
     yield:(r&&Number(r.yield)>0)?Number(r.yield):1,
     yieldUnit:String((r&&r.yieldUnit)||'Porsi'),
@@ -2451,8 +2498,10 @@ function recipeStudioHtml(){
   const variantOpts=(function(){
     const list=variants.slice();
     if(curVariant&&list.indexOf(curVariant)<0)list.push(curVariant);
-    if(!list.length)return '<option value="">Tanpa varian</option>';
-    return list.map(v=>`<option value="${esc(v)}"${v===curVariant?' selected':''}>${esc(v)}</option>`).join('');
+    /* "Normal" = resep tanpa varian (resep umum produk) — selalu tersedia,
+       baik untuk produk ber-varian (Small/Large) maupun produk tanpa varian. */
+    return [{v:'',l:'Normal'}].concat(list.map(v=>({v:v,l:v})))
+      .map(o=>`<option value="${esc(o.v)}"${o.v===curVariant?' selected':''}>${esc(o.l)}</option>`).join('');
   })();
   const hasSubCandidates=products.some(pp=>String(pp.id)!==String(p.id)&&recipeOf(pp.id));
   const yieldUnits=['Porsi','Cup','Gelas','Piring','Mangkuk','Batch','Botol','Pcs'];
@@ -2631,10 +2680,13 @@ function recipesListHtml(){
     const generic=recs.find(r=>!r.variant)||null;
     const names=recipeVariantNames(p).slice();
     recs.forEach(r=>{const v=String(r.variant||'');if(v&&names.indexOf(v)<0)names.push(v)});
-    if(!names.length){entries.push({p:p,v:'',r:generic,fallback:false});return}
+    if(!names.length){entries.push({p:p,v:'',label:'',r:generic,fallback:false});return}
+    /* produk ber-varian: baris "Normal" (resep tanpa varian) SELALU tampil —
+       bila resepnya belum ada, barisnya tetap ada sebagai pintu "Buat Resep". */
+    entries.push({p:p,v:'',label:'Normal',r:generic,fallback:false});
     names.forEach(v=>{
       const exact=recs.find(r=>String(r.variant||'')===v)||null;
-      entries.push({p:p,v:v,r:exact||generic,fallback:!exact&&!!generic});
+      entries.push({p:p,v:v,label:v,r:exact||generic,fallback:!exact&&!!generic});
     });
   });
   const enriched=entries.map(e=>{
@@ -2646,14 +2698,14 @@ function recipesListHtml(){
     const gp=price-hpp;
     const margin=price>0&&items.length?((gp/price)*100):0;
     const fc=price>0&&items.length?Math.round((hpp/price)*100):0;
-    return {p:p,v:e.v,r:r,fallback:e.fallback,items:items,bd:bd,hpp:hpp,price:price,gp:gp,margin:margin,fc:fc};
+    return {p:p,v:e.v,label:e.label||'',r:r,fallback:e.fallback,items:items,bd:bd,hpp:hpp,price:price,gp:gp,margin:margin,fc:fc};
   });
   const filtered=enriched.filter(x=>{
     if(recipeListFilter==='done'&&!x.items.length)return false;
     if(recipeListFilter==='none'&&x.items.length)return false;
     if(recipeListFilter==='low'&&(!x.items.length||!x.price||x.margin>=50))return false;
     if(q){
-      const hay=[x.p.name,x.v,x.p.sku,x.r&&x.r.sku,x.p.cat,x.items.map(it=>recipeItemMetrics(it).name).join(' ')].filter(Boolean).join(' ').toLowerCase();
+      const hay=[x.p.name,x.label||x.v,x.p.sku,x.r&&x.r.sku,x.p.cat,x.items.map(it=>recipeItemMetrics(it).name).join(' ')].filter(Boolean).join(' ').toLowerCase();
       if(hay.indexOf(q)<0)return false;
     }
     return true;
@@ -2665,7 +2717,7 @@ function recipesListHtml(){
       +(items.length>3?`<span class="bom-ing-more">+${items.length-3}</span>`:'');
     const sku=(r&&r.sku)||p.sku||'';
     const ver=(r&&r.version)||'';
-    const nameCell=`<b>${esc(p.name)}${x.v?' ('+esc(x.v)+')':''}</b>`+
+    const nameCell=`<b>${esc(p.name)}${x.label?' ('+esc(x.label)+')':''}</b>`+
       `<span class="subcell">${sku?esc(sku)+' · ':''}${esc(p.cat||'Menu')} · ${money(price)}${ver?' · '+esc(ver):''}</span>`+
       (x.v?'<span class="bom-var-tag">Varian</span>':'')+
       (x.fallback?'<span class="bom-var-tag is-plain" title="Belum ada resep khusus varian ini — klik edit lalu simpan untuk membuatnya">resep umum</span>':'');
@@ -2846,7 +2898,7 @@ function readRecipeDraft(){
   const vsEl=root.querySelector('#bomVariantSel');
   if(vsEl){
     const v=String(vsEl.value||'');
-    if(v!==String(d.variant||'')){d.variant=v;if(v)d.variantLabel=v}
+    if(v!==String(d.variant||'')){d.variant=v;d.variantLabel=v||'Normal'}
   }
   const y=root.querySelector('#bomYield');
   if(y){
@@ -6543,7 +6595,7 @@ document.addEventListener('change',e=>{
     if(v===String(recipeDraft.variant||''))return;
     /* tiap varian punya resep, HPP & margin sendiri → pindah varian = buka resep varian itu */
     openRecipe(String(recipeDraft.pid)+'|'+v);
-    toast('Membuka resep varian '+(v||'tanpa varian')+' — simpan dulu bila ada perubahan yang belum disimpan.');
+    toast('Membuka resep varian '+(v||'Normal')+' — simpan dulu bila ada perubahan yang belum disimpan.');
     return;
   }
   if(e.target.id==='bomSimVar'){

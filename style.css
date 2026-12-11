@@ -610,6 +610,11 @@ h1{
 .legend span{display:flex;align-items:center;gap:5px}
 .legend i{width:6px;height:6px;border-radius:50%;background:var(--gold-deep)}
 .legend span+span i{background:#e6d5b4}
+.legend i.lg-avg{background:#e6d5b4}
+.legend i.lg-now{width:2px;height:11px;border-radius:1px;background:#c9a24b}
+/* penanda jam berlaku ("sekarang") pada garis tren penjualan */
+.chart-now{stroke:#c9a24b;stroke-width:1.5;stroke-dasharray:5 4;vector-effect:non-scaling-stroke;opacity:.85}
+.chart .dot-now{fill:#fffdf8;stroke:#a97c2c;stroke-width:2;vector-effect:non-scaling-stroke}
 
 /* ---------------- Channels ---------------- */
 .channel-list{display:grid;gap:16px;padding:3px 1px 1px}
