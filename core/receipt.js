@@ -144,6 +144,10 @@ window.RasaReceipt = (function () {
     const tax = num(order.tax);
     const service = num(order.service);
     const fee = num(order.fee);
+    /* Biaya fasilitas meja (VIP/VVIP…) — menambah total & tampil sendiri
+       di struk supaya rinciannya jelas */
+    const facFee = num(order.tableFee);
+    const facility = String(order.tableFacility || '').trim();
     const paid = order.paid != null && order.paid !== '' ? num(order.paid) : total;
     const change = order.change != null && order.change !== '' ? num(order.change) : Math.max(0, paid - total);
     const rows = [{ k: 'Subtotal', v: subtotal }];
@@ -151,7 +155,8 @@ window.RasaReceipt = (function () {
     if (tax > 0) rows.push({ k: 'Pajak', v: tax });
     if (service > 0) rows.push({ k: 'Service charge', v: service });
     if (fee > 0) rows.push({ k: 'Biaya tambahan', v: fee });
-    const hitung = subtotal - discount + tax + service + fee;
+    if (facFee > 0) rows.push({ k: 'Biaya fasilitas meja' + (facility ? ' · ' + facility : ''), v: facFee });
+    const hitung = subtotal - discount + tax + service + fee + facFee;
     if (hitung !== total) rows.push({ k: 'Penyesuaian', v: total - hitung });  /* selalu cocok dgn total tersimpan */
 
     const logo = String(s.avatar || '');
@@ -171,6 +176,7 @@ window.RasaReceipt = (function () {
       cashier: String(order.cashier || s.ownerName || '').trim() || '—',
       customer: String(order.guest || '').trim() || 'Tamu',
       table: tableOf(order),
+      facility: String(order.tableFacility || '').trim(),
       orderType: typeOf(order),
       channel: String(order.type || order.method || '').trim(),
       reservationNo: order.resId ? String(order.resId) : '',
@@ -553,7 +559,7 @@ window.RasaReceipt = (function () {
     out += rowHtml('Kasir', hx(m.cashier));
     out += rowHtml('Pelanggan', hx(m.customer));
     out += rowHtml('No. pesanan', hx(m.orderNo));
-    if (m.table) out += rowHtml('Nomor meja', hx(m.table));
+    if (m.table) out += rowHtml('Nomor meja', hx(m.table) + (m.facility ? ' · ' + hx(m.facility) : ''));
     out += rowHtml('Jenis pesanan', hx(m.orderType));
     if (m.channel) out += rowHtml('Channel', hx(m.channel));
     if (m.reservationNo) out += rowHtml('No. reservasi', hx(m.reservationNo));

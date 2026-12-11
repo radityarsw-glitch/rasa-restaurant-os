@@ -3658,6 +3658,18 @@ html[data-theme="midnight"] select.bom-cell-in{
 .tbl-card .tbl-no .tbl-fee,.meja-chip .tbl-fee{display:block;margin:0 0 3px;width:fit-content}
 .booking-menu .booking-fee b{color:var(--ink-soft);font-weight:700}
 .booking-menu .booking-fee span{color:var(--busy)}
+/* Badge biaya fasilitas pada kolom Channel di modul Pesanan
+   (mis. "Meja VIP · +Rp 10.000" — total pesanan sudah termasuk biaya) */
+.channel-fee{
+  display:block;width:fit-content;margin-top:4px;padding:2px 7px;border-radius:999px;
+  font:800 8px/1.7 'Plus Jakarta Sans',system-ui,sans-serif;letter-spacing:.4px;
+  background:linear-gradient(135deg,rgba(var(--gold-rgb),.24),rgba(var(--gold-rgb),.1));
+  color:var(--gold-deep);border:1px solid rgba(var(--gold-rgb),.5)}
+/* Keterangan biaya fasilitas di bawah input "Nomor meja" pada modal kasir —
+   total & tombol Bayar ikut menambah biayanya saat meja berfasilitas diketik */
+.fee-hint{display:block;margin-top:5px;padding:6px 9px;border-radius:8px;
+  font-size:11px;line-height:1.5;font-weight:600;
+  background:var(--panel-2);border:1px dashed var(--line);color:var(--ink-soft)}
 
 /* --- Kelola Meja (modul Reservasi): tambah/hapus meja, kapasitas & fasilitas --- */
 .tbl-manage-hint{margin:0 0 12px;padding:10px 12px;border-radius:10px;font-size:12px;line-height:1.6;

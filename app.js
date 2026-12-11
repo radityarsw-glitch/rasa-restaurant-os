@@ -64,6 +64,20 @@ function tableFeeBadge(no){
   const f=tableFeeOf(no);
   return f?'<span class="tbl-fee" title="Biaya tambahan fasilitas meja">+'+money(f)+'</span>':'';
 }
+/* --- Pencatatan biaya fasilitas di modul Pesanan -------------------------
+   Input "Nomor meja" di kasir/QR adalah teks bebas, jadi nomornya dicari ke
+   master meja lewat angka pertama yang diketik. Meja berfasilitas (VIP/VVIP…)
+   menambahkan biayanya ke total pesanan, dicatat sebagai kolom Channel dan
+   masuk ke struk. */
+function tableMetaFromInput(no){
+  const m=String(no==null?'':no).match(/\d+/);
+  return m?tableMeta(parseInt(m[0],10)):null;
+}
+function tableFeeFor(no){
+  const t=tableMetaFromInput(no);
+  const f=t&&Number(t.fee)>0?Number(t.fee):0;
+  return isFinite(f)?f:0;
+}
 function activeReservations(){
   return (store.reservations||[]).filter(r=>r&&r.status!=='cancelled');
 }
@@ -145,7 +159,15 @@ function receiptBtn(id){
   if(!key)return '';
   return '<button class="btn btn-ghost btn-receipt" data-action="receipt:'+key+'" title="Buka struk pelanggan" aria-label="Buka struk '+key+'">🧾 Struk</button>';
 }
-function tableRows(rows){return rows.map(o=>`<tr><td>${o.id}<span class="subcell">${o.guest}</span></td><td>${o.items}</td><td class="method">${o.type}</td><td>${o.total}</td><td><span class="status ${o.cls}">${o.status}</span></td><td>${o.time}</td><td class="col-receipt">${receiptBtn(o.id)}</td></tr>`).join('')}
+/* Badge "Meja VIP · +Rp 10.000" pada kolom Channel — pesanan yang memakai
+   meja berfasilitas dicatat jelas di modul Pesanan (totalnya sudah termasuk). */
+function orderFeeBadge(o){
+  const f=Number(o&&o.tableFee)||0;
+  if(!f)return '';
+  const fac=o&&o.tableFacility?String(o.tableFacility):'';
+  return '<span class="channel-fee" title="Biaya tambahan fasilitas meja">'+(fac?'Meja '+esc(fac):'Biaya fasilitas')+' · +'+money(f)+'</span>';
+}
+function tableRows(rows){return rows.map(o=>`<tr><td>${o.id}<span class="subcell">${o.guest}</span></td><td>${o.items}</td><td class="method">${o.type}${orderFeeBadge(o)}</td><td>${o.total}</td><td><span class="status ${o.cls}">${o.status}</span></td><td>${o.time}</td><td class="col-receipt">${receiptBtn(o.id)}</td></tr>`).join('')}
 function orderTable(rows=orders){const body=rows.length?tableRows(rows):'<tr><td colspan="7" class="empty-state">Belum ada pesanan — daftar kosong.</td></tr>';return `<div class="panel orders-panel"><div class="panel-head"><div><div class="panel-title">Pesanan terbaru</div><div class="panel-caption">Order QR dan POS yang masuk hari ini</div></div><button class="link-btn" data-page="orders">Lihat semua →</button></div><div class="table-wrap"><table><thead><tr><th>ID Pesanan</th><th>Item</th><th>Channel</th><th>Total</th><th>Status</th><th>Waktu</th><th>Aksi</th></tr></thead><tbody>${body}</tbody></table></div></div>`}
 /* ---------- Tren penjualan (LINE CHART) ----------
    Titik dihitung dari TIMESTAMP ASLI pesanan (o.at) yang dibagi per jam, jadi
@@ -1424,12 +1446,30 @@ function openCheckout(){
     '<label class="field"><span>Nama pembeli</span><input class="input" id="coName" maxlength="40" placeholder="Nama Anda (opsional)" autocomplete="off"></label>'+
     '<div class="field-row">'+
       '<label class="field"><span>Jenis pesanan</span><select class="input" id="coType"><option>Makan di Tempat</option><option>Bawa Pulang</option></select></label>'+
-      '<label class="field"><span>Nomor meja</span><input class="input" id="coTable" maxlength="12" placeholder="Opsional — mis. 7" autocomplete="off"></label>'+
+      '<label class="field"><span>Nomor meja</span><input class="input" id="coTable" maxlength="12" placeholder="Opsional — mis. 7" autocomplete="off"><small class="fee-hint" id="coTableFee" hidden></small></label>'+
     '</div>'+
     '<label class="field"><span>Metode pembayaran</span><select class="input" id="coMethod"><option>QRIS</option><option>Tunai di kasir</option><option>Kartu debit / kredit</option><option>E-wallet (GoPay / OVO)</option></select></label>'+
     '<div class="modal-actions"><button class="btn" data-action="close-modal">Batal</button><button class="btn btn-primary" data-action="pay-now" id="coPayBtn">Bayar '+money(cartTotal())+'</button></div>'+
     '<small class="modal-note">Pembayaran pada prototipe ini disimulasikan — tidak ada uang yang benar-benar dipotong. Struk pelanggan terbit otomatis setelah pembayaran berhasil.</small>');
   const n=document.getElementById('coName');if(n)n.focus();
+  coTableFeeHint();
+}
+/* Hint biaya fasilitas di modal kasir: begitu nomor meja yang diketik cocok
+   dengan meja berfasilitas, ringkasan & tombol Bayar ikut menambah biayanya. */
+function coTableFeeHint(){
+  const hint=document.getElementById('coTableFee');
+  const btn=document.getElementById('coPayBtn');
+  const tot=document.getElementById('coTotal');
+  if(!hint)return;
+  const t=tableMetaFromInput(fieldVal('coTable'));
+  const f=tableFeeFor(fieldVal('coTable'));
+  const base=cartTotal();
+  if(tot)tot.textContent=money(base+f);
+  if(btn)btn.textContent='Bayar '+money(base+f);
+  if(!f||!t){hint.hidden=true;hint.textContent='';return}
+  const fac=t.facility?String(t.facility):'Fasilitas';
+  hint.hidden=false;
+  hint.textContent='Meja '+t.no+' · '+fac+' · '+money(f)+' akan ditambahkan ke total';
 }
 /* Kolom "Diskon (Rp)" & "Uang diterima (Rp)" dihapus dari modal
    Keranjang & pembayaran: total yang dibayar selalu total keranjang,
@@ -1442,8 +1482,12 @@ function payNow(){
   const method=fieldVal('coMethod')||'QRIS';
   const orderType=fieldVal('coType')||'Makan di Tempat';
   const table=fieldVal('coTable');
+  /* meja berfasilitas (VIP/VVIP…) menambahkan biayanya ke total —
+     dicatat di pesanan (tableFee) agar kolom Channel & struk ikut mencatat */
+  const tmeta=tableMetaFromInput(table);
+  const tableFee=tableFeeFor(table);
   const discount=0;
-  const total=cartTotal();
+  const total=cartTotal()+tableFee;
   const paid=total;
   const count=cartCount();
   modalEl.querySelector('.modal').innerHTML='<div class="center-text"><div class="spinner"></div><b>Memproses pembayaran…</b><small>'+esc(method)+' · '+money(total)+'</small></div>';
@@ -1455,6 +1499,9 @@ function payNow(){
       method:method,mine:true,
       /* data struk: selalu ikut transaksi, bukan data contoh */
       cashier:String(store.ownerName||'').trim(),orderType:orderType,table:table,
+      /* biaya fasilitas meja (0 bila bukan meja berfasilitas) — dipakai
+         kolom Channel, ringkasan penjualan & baris di struk */
+      tableFee:tableFee,tableFacility:(tmeta&&tmeta.facility)?String(tmeta.facility):'',
       discount:discount,paid:paid,change:Math.max(0,paid-total),ref:'',payStatus:'Lunas'
     };
     orders.unshift(order);
@@ -5643,10 +5690,15 @@ function resToOrder(r){
   if(!items.length)return null;
   const total=items.reduce((n,i)=>n+Number(i.price||0)*i.qty,0);
   const count=items.reduce((n,i)=>n+i.qty,0);
+  /* Biaya fasilitas meja (VIP/VVIP…) ikut tercatat di pesanan dapur supaya
+     modul Pesanan & struk konsisten dengan tagihan reservasi. */
+  const tfee=tableFeeFor(r.table);
+  const tmeta=tableMetaFromInput(r.table);
   const order={
     id:nextOrderId(),guest:r.name,items:count+' item',type:'Reservasi · Meja '+r.table,
-    total:money(total),status:'Terjadwal',cls:'scheduled',time:r.time,at:Date.now(),day:dayKey(),
+    total:money(total+tfee),status:'Terjadwal',cls:'scheduled',time:r.time,at:Date.now(),day:dayKey(),
     detail:items.map(i=>({name:i.name,qty:i.qty,price:Number(i.price)||0,pid:i.pid||''})),
+    tableFee:tfee,tableFacility:(tmeta&&tmeta.facility)?String(tmeta.facility):'',
     method:'DP reservasi',resId:r.id,resDate:r.date,resTime:r.time
   };
   orders.unshift(order);
@@ -6514,6 +6566,8 @@ document.addEventListener('click',e=>{
 /* Perubahan pengaturan disimpan otomatis saat diketik */
 document.addEventListener('input',e=>{
   const id=e.target.id;
+  /* --- Kasir: nomor meja berfasilitas menambah biaya ke total --- */
+  if(id==='coTable'){coTableFeeHint();return}
   /* --- Resep & BOM Studio: update HPP & margin real-time saat mengetik --- */
   if(e.target.hasAttribute&&(e.target.hasAttribute('data-bom-qty')||e.target.hasAttribute('data-bom-waste'))){
     const idx=parseInt(e.target.getAttribute('data-bom-qty')??e.target.getAttribute('data-bom-waste'),10);
