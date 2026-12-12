@@ -5,9 +5,14 @@
    3. studio: tombol "Kembali" di .bom-top-actions (kanan), tanpa pill "Aktif v1.x",
       select Varian punya opsi "Normal"
    4. Reservasi: tombol "Kelola Meja" → modal tambah/hapus meja + Fasilitas + Catatan
-   5. fasilitas tampil sebagai badge .tbl-fac & catatan .tbl-fac-note di kartu meja
+   5. fasilitas tampil sebagai badge .tbl-fac, catatan .tbl-fac-note & biaya .tbl-fee
+      di kartu meja, dan master meja ikut terkirim ke server
    6. Ringkasan: grafik "Tren penjualan" berupa LINE CHART (tanpa area fill),
-      penanda "sekarang", dan sumbu jam mengikuti waktu berlaku */
+      penanda "sekarang", dan sumbu jam mengikuti waktu berlaku
+   7. Edit Resep TANPA tombol "＋ Tambah Sub-Resep" dan TANPA blok
+      "Simulasi varian" di kartu Produk & Yield
+   8. Margin Laba Kotor berwarna hijau selama laba tidak minus (laba 0 pun hijau),
+      merah hanya saat rugi */
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -143,6 +148,21 @@ var iv=setInterval(function(){
       labels:all(vs,'option').map(function(o){return (o.textContent||'').trim()})}:null;
     R.qtyInputs=all(st,'[data-bom-qty]').length;
     R.pageStillHasPill=/Aktif v\\d/.test((d.body.textContent||''));
+    /* --- tombol sub-resep & blok simulasi varian dihapus --- */
+    R.studioHasSubBtn=(st.textContent||'').indexOf('Tambah Sub-Resep')>=0;
+    R.studioHasVarSim=!!q(st,'#bomSimVar')||(st.textContent||'').indexOf('Simulasi varian')>=0;
+    /* --- Margin Laba Kotor: hijau selama tidak rugi (laba 0 pun hijau) --- */
+    var mEl=q(d,'#bomSimMargin'),pIn=q(d,'#bomSimPrice');
+    var cls=function(){return mEl?mEl.className:''};
+    R.marginInit={cls:cls(),text:txt(d,'#bomSimMargin')};
+    var hppN=Number((txt(d,'#bomSimHpp')||'').replace(/[^\\d]/g,''))||0;
+    var origPrice=pIn?pIn.value:'';
+    if(hppN>0&&origPrice!==''){
+      if(setVal(pIn,String(hppN))){R.marginZero={cls:cls(),text:txt(d,'#bomSimMargin')}}
+      if(setVal(pIn,String(Math.max(0,hppN-1000)))){R.marginLoss={cls:cls(),text:txt(d,'#bomSimMargin')}}
+      setVal(pIn,origPrice);
+      R.marginRestored={cls:cls(),text:txt(d,'#bomSimMargin')};
+    }
     if(!click(d,'#bomStudio [data-action="recipe-back"]')){done({error:'tombol Kembali tidak ada',R:R});return}
     step=2;return;
   }
@@ -274,6 +294,20 @@ if (!m) {
       (R.variantSel.opts || [])[0] === '',
       'select Varian punya opsi "Normal" + Small/Large dan membuka varian dipilih: ' + JSON.stringify(R.variantSel));
     check(R.qtyInputs >= 2, 'baris takaran tampil di studio: ' + R.qtyInputs);
+
+    /* ---- poin baru: tombol sub-resep & blok simulasi varian dihapus ---- */
+    check(R.studioHasSubBtn === false, 'tombol "＋ Tambah Sub-Resep" dihapus dari Edit Resep: ' + R.studioHasSubBtn);
+    check(R.studioHasVarSim === false, 'blok "Simulasi varian" dihapus dari kartu Produk & Yield: ' + R.studioHasVarSim);
+
+    /* ---- poin baru: Margin Laba Kotor hijau selama tidak rugi ---- */
+    check(R.marginInit && /good/.test(R.marginInit.cls || ''),
+      'Margin Laba Kotor hijau saat laba positif: ' + JSON.stringify(R.marginInit));
+    check(R.marginZero && /good/.test(R.marginZero.cls || ''),
+      'Margin Laba Kotor TETAP hijau saat laba tepat 0 (tidak minus): ' + JSON.stringify(R.marginZero));
+    check(R.marginLoss && /bad/.test(R.marginLoss.cls || ''),
+      'Margin Laba Kotor merah hanya saat rugi (laba minus): ' + JSON.stringify(R.marginLoss));
+    check(R.marginRestored && /good/.test(R.marginRestored.cls || ''),
+      'harga dikembalikan & margin kembali hijau: ' + JSON.stringify(R.marginRestored));
 
     /* ---- poin 3: satu baris per varian di daftar ---- */
     check((R.variantRows || [])[0] === 'Cappucino (Normal)', 'baris "Cappucino (Normal)" ada di daftar: ' + JSON.stringify(R.variantRows));
