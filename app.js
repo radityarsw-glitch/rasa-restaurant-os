@@ -11,6 +11,25 @@ const parseRp=s=>parseInt(String(s||'').replace(/[^\d]/g,''),10)||0;
 /* Warna pill margin: HIJAU selama laba kotor tidak minus (tidak rugi),
    MERAH hanya saat rugi. Tanpa harga jual → kelas 'bad'. */
 const marginCls=(price,gp)=>(Number(price)>0&&Number(gp)>=0)?'good':'bad';
+/* SATU sumber angka ekonomi per porsi — dipakai Studio (Simulasi Biaya & HPP
+   Real-time), Daftar Resep & Margin Produk, dan kartu produk, sehingga HPP,
+   laba kotor, margin & Food Cost selalu identik dengan simulator.
+   `src`     = resep atau draft (butuh items / yield / overhead)
+   `variant` = varian baris yang sedang dilihat ('' = Normal → tanpa filter)
+   `price`   = harga jual varian tersebut                                */
+function recipeEconomics(src,variant,price){
+  const bd=bomBreakdown(src,variant);
+  const has=!!(src&&src.items&&src.items.length);
+  const hpp=Math.round(bd.hppPer);
+  const pr=Number(price)||0;
+  const gp=pr-hpp;
+  return {bd:bd,has:has,hpp:hpp,price:pr,gp:gp,
+    margin:has&&pr>0?((gp/pr)*100):0,
+    /* Food cost disimpan DESIMAL PENUH tanpa pembulatan — sama persis dengan
+       simulator. Versi lama dibulatkan ke persen bulat sehingga
+       margin + food cost tidak pernah tepat 100% dan selisih dari simulator. */
+    fc:has&&pr>0?((hpp/pr)*100):0};
+}
 /* 6 pilihan tampilan warna (color grading) — disimpan di store.theme */
 const THEMES=[
   {id:'espresso',name:'Espresso & Emas',desc:'Coklat premium hangat — warna bawaan',sw:['#221812','#c9a24b','#f6f0e6'],tc:'#f6f0e6'},
@@ -1419,11 +1438,12 @@ function productCard(p){
   const rec=window.canPerm('recipes','read')?recipeOf(p.id):null;
   let bomChip='';
   if(rec&&(rec.items||[]).length){
-    const bd=bomBreakdown(rec);
-    const pr=Number(p.price)||0;
-    const mg=pr>0?((pr-bd.hppPer)/pr*100):0;
-    const mc=marginCls(pr,pr-bd.hppPer);
-    bomChip='<div class="product-bom-bar"><span class="pbm-hpp">HPP '+money(Math.round(bd.hppPer))+'</span>'+(pr?'<span class="bom-margin-pill sm '+mc+'">Margin '+mg.toFixed(0)+'%</span>':'')+
+    /* Angka kartu produk memakai recipeEconomics yang sama dengan Studio
+       (varian '' = tampilan default studio) → HPP & margin identik dengan
+       Simulasi Biaya & HPP (Real-time), termasuk desimal marginnya. */
+    const eco=recipeEconomics(rec,'',Number(p.price)||0);
+    const pr=eco.price,mg=eco.margin,mc=marginCls(pr,eco.gp);
+    bomChip='<div class="product-bom-bar"><span class="pbm-hpp">HPP '+money(eco.hpp)+'</span>'+(pr?'<span class="bom-margin-pill sm '+mc+'">Margin '+mg.toFixed(1).replace('.',',')+'%</span>':'')+
       (window.canPerm('recipes','update')?'<button class="pbm-link" data-action="menu-open-studio:'+esc(String(p.id))+'">Resep ('+rec.items.length+') →</button>':'')+'</div>';
   }else if(window.canPerm('recipes','update')){
     bomChip='<div class="product-bom-bar empty"><button class="pbm-link" data-action="menu-open-studio:'+esc(String(p.id))+'">＋ Atur resep &amp; takaran</button></div>';
@@ -2478,10 +2498,8 @@ function initRecipeDraft(pid,variant,seed){
 }
 function activeDraftPrice(d,p){
   if(d&&d.simPrice!==null&&isFinite(Number(d.simPrice))&&Number(d.simPrice)>=0)return Number(d.simPrice);
-  if(p&&d&&d.simVariant){
-    const hit=(p.variants||[]).find(v=>variantName(v)===d.simVariant);
-    if(hit&&typeof hit==='object'&&Number(hit.price)>0)return Number(hit.price);
-  }
+  /* harga jual memakai aturan varian yang sama dengan daftar resep & kartu menu */
+  if(d&&d.simVariant)return variantPrice(p,d.simVariant);
   return Number(p&&p.price)||0;
 }
 function fmtUnitPrice(unitCost,unit){
@@ -2550,12 +2568,8 @@ function recipeStudioHtml(){
   if(!p){recipeStudioPid='';recipeDraft=null;return recipesListHtml()}
   const canWrite=window.canPerm('recipes','update');
   const dis=canWrite?'':' disabled';
-  const bd=bomBreakdown({items:d.items,yield:d.yield,overhead:d.overhead},d.simVariant);
-  const price=activeDraftPrice(d,p);
-  const hpp=Math.round(bd.hppPer);
-  const gp=price-hpp;
-  const margin=price>0?((gp/price)*100):0;
-  const fc=price>0?((hpp/price)*100):0;
+  const eco=recipeEconomics({items:d.items,yield:d.yield,overhead:d.overhead},d.simVariant,activeDraftPrice(d,p));
+  const bd=eco.bd,price=eco.price,hpp=eco.hpp,gp=eco.gp,margin=eco.margin,fc=eco.fc;
   const mCls=marginCls(price,gp);
   const prodOpts=products.map(pp=>{
     const hasR=!!recipeOf(pp.id);
@@ -2759,13 +2773,15 @@ function recipesListHtml(){
   const enriched=entries.map(e=>{
     const p=e.p,r=e.r;
     const items=(r&&r.items)||[];
-    const bd=items.length?bomBreakdown(r):null;
-    const hpp=bd?Math.round(bd.hppPer):0;
-    const price=Number(p.price)||0;
-    const gp=price-hpp;
-    const margin=price>0&&items.length?((gp/price)*100):0;
-    const fc=price>0&&items.length?Math.round((hpp/price)*100):0;
-    return {p:p,v:e.v,label:e.label||'',r:r,fallback:e.fallback,items:items,bd:bd,hpp:hpp,price:price,gp:gp,margin:margin,fc:fc};
+    /* Angka disamakan PERSIS dengan "Simulasi Biaya & HPP (Real-time)" di
+       Studio memakai recipeEconomics yang sama: baris bahan khusus varian
+       ikut difilter sesuai varian baris ini, harga jual memakai harga varian
+       bila varian itu punya harga sendiri, dan Food cost memakai desimal
+       penuh (tanpa pembulatan) supaya margin + food cost = 100%. */
+    const eco=recipeEconomics(r,e.v,variantPrice(p,e.v));
+    return {p:p,v:e.v,label:e.label||'',r:r,fallback:e.fallback,items:items,
+      bd:items.length?eco.bd:null,hpp:eco.hpp,price:eco.price,gp:eco.gp,
+      margin:eco.margin,fc:eco.fc};
   });
   const filtered=enriched.filter(x=>{
     if(recipeListFilter==='done'&&!x.items.length)return false;
@@ -2793,7 +2809,7 @@ function recipesListHtml(){
       <td>${items.length?`<div class="bom-ing-chips">${pills}</div>`:'<span class="status pending">Belum ada resep</span>'}</td>
       <td class="num-cell">${items.length?money(hpp)+'<span class="subcell">yield '+recipeYield(r)+' '+esc((r&&r.yieldUnit)||'porsi')+'</span>':'—'}</td>
       <td>${items.length&&price?`<span class="bom-margin-pill ${mCls}">${margin.toFixed(1).replace('.',',')}% · ${money(gp)}</span>`:'—'}</td>
-      <td class="num-cell">${items.length&&price?(fc>60?'<span class="status cancelled">'+fc+'%</span>':fc>40?'<span class="status pending">'+fc+'%</span>':'<span class="status ready">'+fc+'%</span>'):'—'}</td>
+      <td class="num-cell">${items.length&&price?(fc>60?'<span class="status cancelled">'+fc.toFixed(1).replace('.',',')+'%</span>':fc>40?'<span class="status pending">'+fc.toFixed(1).replace('.',',')+'%</span>':'<span class="status ready">'+fc.toFixed(1).replace('.',',')+'%</span>'):'—'}</td>
       <td class="num-cell">${items.length?`<b>${bd.maxPortions}</b><span class="subcell">porsi siap</span>`:'—'}</td>
       <td style="text-align:right">
         <button class="btn btn-sm${items.length?'':' btn-primary'}" data-action="recipe-edit:${esc(String(p.id))}${x.v?'|'+esc(x.v):''}">${items.length?(canWrite?'Edit Resep':'Lihat Resep'):'Buat Resep →'}</button>
@@ -2866,12 +2882,8 @@ function refreshBomLive(){
     const scEl=root.querySelector('[data-bom-subcost="'+i+'"]');
     if(scEl)scEl.textContent=money(Math.round(m.subtotal));
   });
-  const bd=bomBreakdown({items:d.items,yield:d.yield,overhead:d.overhead},d.simVariant);
-  const price=activeDraftPrice(d,p);
-  const hpp=Math.round(bd.hppPer);
-  const gp=price-hpp;
-  const margin=price>0?((gp/price)*100):0;
-  const fc=price>0?((hpp/price)*100):0;
+  const eco=recipeEconomics({items:d.items,yield:d.yield,overhead:d.overhead},d.simVariant,activeDraftPrice(d,p));
+  const bd=eco.bd,price=eco.price,hpp=eco.hpp,gp=eco.gp,margin=eco.margin,fc=eco.fc;
   const mCls=marginCls(price,gp);
   const set=(id,val)=>{const el=document.getElementById(id);if(el)el.textContent=val};
   set('bomSimRaw',money(Math.round(bd.rawPer)));

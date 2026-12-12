@@ -232,6 +232,10 @@ var iv=setInterval(function(){
     if(!setVal(q(d,'#bomSimN'),'10')){ done({error:'input simulator kebutuhan tidak ada',R:R}); return }
     if(!click(d,'[data-action="recipe-sim"]')){ done({error:'tombol Hitung kebutuhan tidak ada',R:R}); return }
     R.sim10=(q(d,'#bomSimOut')?q(d,'#bomSimOut').textContent:'').trim();
+    /* --- angka "Simulasi Biaya & HPP (Real-time)" sebagai pembanding akurasi --- */
+    R.simHpp=(q(d,'#bomSimHpp')?q(d,'#bomSimHpp').textContent:'').trim();
+    R.simFc=(q(d,'#bomSimFc')?q(d,'#bomSimFc').textContent:'').trim();
+    R.simMargin=(q(d,'#bomSimMargin')?q(d,'#bomSimMargin').textContent:'').trim();
     /* --- parsing desimal: "1.5" harus 1,5 (bukan 15) --- */
     var qis=all(d,'[data-bom-qty]');
     if(qis.length<4){ done({error:'baris takaran kurang dari 4',R:R}); return }
@@ -577,8 +581,20 @@ else {
     const b = R.stocks0 || {};
     check(close(b.inv_beras, 10) && close(b.inv_ayam, 5) && close(b.inv_bumbu, 3) && close(b.inv_sayur, 4),
       'stok awal bahan sesuai skenario: ' + JSON.stringify(b));
-    check(R.row0 && R.row0.hpp === 'Rp 7.900' && String(R.row0.laba).indexOf('Rp 17.100') >= 0 && R.row0.fc === '32%',
-      'HPP/laba/food cost awal dari harga beli (7.900 / 17.100 / 32%): ' + JSON.stringify(R.row0));
+    check(R.row0 && R.row0.hpp === 'Rp 7.900' && String(R.row0.laba).indexOf('Rp 17.100') >= 0 && R.row0.fc === '31,6%',
+      'HPP/laba/food cost awal dari harga beli (7.900 / 17.100 / 31,6% — desimal penuh seperti simulator): ' + JSON.stringify(R.row0));
+
+    /* ---------- akurasi: daftar resep harus IDENTIK dengan simulator ---------- */
+    check(R.simHpp === R.row0.hpp && R.simFc === R.row0.fc,
+      'Food cost & HPP daftar resep identik dengan Simulasi Biaya & HPP (Real-time): ' +
+      JSON.stringify({ sim: { hpp: R.simHpp, fc: R.simFc }, list: { hpp: R.row0.hpp, fc: R.row0.fc } }));
+    var simMg = String(R.simMargin || '').split(' (')[0].trim();
+    check(!!simMg && String(R.row0.laba).indexOf(simMg) === 0,
+      'Margin daftar resep identik dengan simulator: ' + JSON.stringify({ sim: simMg, list: R.row0.laba }));
+    var mgNum = parseFloat(String(R.row0.laba).replace(',', '.'));
+    var fcNum = parseFloat(String(R.row0.fc).replace(',', '.'));
+    check(isFinite(mgNum) && isFinite(fcNum) && Math.abs(mgNum + fcNum - 100) < 0.2,
+      'margin + food cost = 100% tanpa pembulatan (bukan 68,4 + 32): ' + mgNum + ' + ' + fcNum);
     check(close(R.batch0, 7900), 'biaya batch = 0,15×14000 + 0,1×48000 + 0,02×20000 + 0,05×12000 = 7.900: ' + R.batch0);
 
     /* ---------- kebutuhan untuk jumlah porsi ---------- */
