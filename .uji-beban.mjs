@@ -154,28 +154,9 @@ var iv=setInterval(function(){
     step=4;return;
   }
 
-  /* 4 — tombol "＋ Entri jurnal" lama masih membuka modal double-entry */
+  /* 4 - tombol + Entri jurnal sudah dihapus (tidak berguna); validasi tetap jalan */
   if(step===4){
-    if(!click(d,'[data-action="journal-add"]')){done({error:'tombol + Entri jurnal tidak ada',R:R});return}
-    step=5;return;
-  }
-
-  if(step===5){
-    if(!q(d,'#jMemo')){ if(n>1100){done({error:'modal Entri jurnal tidak terbuka',R:R,toast:toast(d)});} return }
-    var mm=q(d,'.modal'),mt=mm?(mm.textContent||''):'';
-    R.journal={
-      hasDebit:!!q(d,'[data-jl-debit]'),
-      hasCredit:!!q(d,'[data-jl-credit]'),
-      hasOldTotal:mt.indexOf('Total debit / kredit')>=0,
-      hasNewTotal:mt.indexOf('Total Jumlah Beban')>=0
-    };
-    click(d,'.modal-close');
-    step=6;return;
-  }
-
-  /* 6 — validasi: nama kosong & nominal kosong ditolak */
-  if(step===6){
-    if(q(d,'#exName')){ if(n>1200){done({error:'modal Entri jurnal belum tertutup',R:R});} return }
+    R.journalBtnGone=!q(d,'[data-action="journal-add"]');
     if(!click(d,'[data-action="expense-add"]')){done({error:'tombol + Catat beban (2) tidak ada',R:R});return}
     step=7;return;
   }
@@ -265,12 +246,9 @@ if (R) {
   check(/Bayar listrik Desember/.test(R.jrow || ''),
     'Jurnal umum memakai nama beban sebagai keterangan: ' + JSON.stringify(R.jrow));
 
-  /* 5. Entri jurnal lama utuh */
-  const je = R.journal || {};
-  check(je.hasDebit === true && je.hasCredit === true,
-    'modal Entri jurnal lama masih punya kolom debit & kredit: ' + JSON.stringify(je));
-  check(je.hasOldTotal === true && je.hasNewTotal === false,
-    'Entri jurnal tetap "Total debit / kredit": ' + JSON.stringify(je));
+  /* 5. Entri jurnal (tombol) dihapus sesuai permintaan */
+  check(R.journalBtnGone === true,
+    'tombol "+ Entri jurnal" sudah tidak ada: ' + JSON.stringify(R.journalBtnGone));
 
   /* 6. validasi */
   check(/Nama beban wajib diisi/.test(R.valName || ''), 'nama kosong ditolak: ' + JSON.stringify(R.valName));

@@ -4283,7 +4283,7 @@ function financePage(){
   const cats=['','Aset','Liabilitas','Pendapatan','HPP','Beban'].map(c=>`<option value="${c}"${finFilter.cat===c?' selected':''}>${c||'Semua kategori'}</option>`).join('');
   const methods=['','Tunai','Bank/QRIS'].map(m=>`<option value="${m}"${finFilter.method===m?' selected':''}>${m||'Semua metode'}</option>`).join('');
   return `${heading('Keuangan & akuntansi','Pembukuan double-entry — jurnal otomatis dari penjualan, HPP, dan pengadaan, plus jurnal manual untuk beban.',
-    (canExport?'<button class="btn" data-action="export-journal">↓ Ekspor CSV</button>':'')+(canPost?'<button class="btn btn-primary" data-action="journal-add">＋ Entri jurnal</button>':''))}
+    (canExport?'<button class="btn" data-action="export-journal">↓ Ekspor CSV</button>':''))}
   <div class="stats-grid">
     ${stat('Pendapatan',money(s.pendapatan),allCount+' entri jurnal tercatat','↗','')}
     ${stat('Harga pokok (HPP)',money(s.hpp),s.pendapatan?Math.round(s.hpp/Math.max(1,s.pendapatan)*100)+'% dari pendapatan':'menunggu penjualan','↘','')}
