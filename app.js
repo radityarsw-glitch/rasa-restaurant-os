@@ -4120,13 +4120,87 @@ function expenseEntries(){
     if(!(amt>0))return null;
     const x=(e&&e.expense)||{};
     const rem=String(x.remindAt||'');
+    const remindAt=/^\d{4}-\d{2}-\d{2}$/.test(rem)?rem:'';
+    const ack=String(x.remindAck||'');
+    const remindAck=/^\d{4}-\d{2}-\d{2}$/.test(ack)?ack:'';
     return {id:String(e.id||''),date:String(e.date||''),
       name:String(x.name||e.memo||'Beban').slice(0,80),
       amount:Math.round(amt),
-      remindAt:/^\d{4}-\d{2}-\d{2}$/.test(rem)?rem:'',
+      remindAt,
+      remindAck,
+      remindDue:!!(remindAt&&remindAt<=dayKey()&&remindAck!==remindAt),
       note:String(x.note||'').slice(0,120)};
   }).filter(Boolean)
     .sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.id).localeCompare(String(a.id)));
+}
+function expenseById(id){
+  const target=String(id||'');
+  return manualJournal().find(e=>{
+    if(String(e&&e.id||'')!==target) return false;
+    // match entries shown by expenseEntries(): manual journal with a Beban-account line
+    return (e&&e.lines||[]).some(l=>{ const a=COA.find(c=>c.code===l.acc); return a&&a.cat==='Beban' && (Number(l.debit)||0)>0; });
+  })||null;
+}
+function ackExpenseRemind(id){
+  if(!window.canPerm('accounting','update')){toast('Role Anda tidak punya izin mengubah beban.');return}
+  const e=expenseById(id);if(!e){toast('Beban tidak ditemukan.');return}
+  if(!e.expense) e.expense={name:String(e.memo||'Beban')};
+  const rem=String(e.expense.remindAt||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(rem)){toast('Pengingat tanggal belum diatur.');return}
+  if(String(e.expense.remindAck||'')===rem){toast('Pengingat ini sudah dikonfirmasi.');return}
+  const name=esc(String(e.expense.name||e.memo||'Beban'));
+  openModal(`<div class="modal-head"><span class="provider-mark" style="--pm:#7a8f52">✓</span><div><b>Konfirmasi pengingat beban</b><small>${name} · jatuh tempo ${fmtDate(rem)}</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>
+  <p class="modal-text">Tandai pengingat ini sudah <b>dibaca / dibayar</b>? Pengingat akan disembunyikan.</p>
+  <label class="field"><span>Pengingat jatuh tempo berikutnya <i class="opt-tag">opsional</i></span><input class="input" type="date" id="exNextRemind" value=""></label>
+  <div class="hint">Isi tanggal berikutnya jika beban ini berulang — pengingat akan muncul lagi saat jatuh tempo berikutnya.</div>
+  <div class="modal-actions"><button class="btn" data-action="close-modal">Batal</button>
+  <button class="btn btn-primary" data-action="expense-remind-confirm:${esc(String(id))}">Konfirmasi sudah dibayar/dibaca</button></div>`);
+}
+function confirmExpenseRemind(id){
+  if(!window.canPerm('accounting','update')){toast('Role Anda tidak punya izin mengubah beban.');return}
+  const e=expenseById(id);if(!e){toast('Beban tidak ditemukan.');closeModal();return}
+  if(!e.expense) e.expense={name:String(e.memo||'Beban')};
+  const rem=String(e.expense.remindAt||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(rem)){toast('Pengingat tanggal belum diatur.');return}
+  const nextEl=modalEl&&modalEl.querySelector('#exNextRemind');
+  const next=nextEl?String(nextEl.value||''):'';
+  if(next && !/^\d{4}-\d{2}-\d{2}$/.test(next)){toast('Tanggal pengingat berikutnya tidak valid.');return}
+  const prevAck=e.expense.remindAck;
+  const prevRem=e.expense.remindAt;
+  e.expense.remindAck=rem;
+  if(next) e.expense.remindAt=next;
+  if(!saveStore()){e.expense.remindAck=prevAck;e.expense.remindAt=prevRem;toast('Gagal menyimpan konfirmasi pengingat.');return}
+  closeModal();render('finance',true);
+  toast(next?('Pengingat dikonfirmasi. Pengingat berikutnya: '+fmtDate(next)+'.'):('Pengingat '+fmtDate(rem)+' ditandai sudah dibayar/dibaca.'));
+}
+function openExpenseRemove(){
+  if(!window.canPerm('accounting','delete')){toast('Role Anda tidak punya izin menghapus beban.');return}
+  const list=expenseEntries();
+  if(!list.length){toast('Belum ada beban yang bisa dihilangkan.');return}
+  openModal(`<div class="modal-head"><span class="provider-mark" style="--pm:#b0473a">－</span><div><b>Hilangkan beban</b><small>Pilih beban yang ingin dihapus dari pencatatan</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>
+  <div class="pick-list">${list.map(x=>`<button class="pick-row" type="button" data-action="expense-del-ask:${esc(x.id)}"><span class="pick-row-main"><b>${esc(x.name)}</b><small>${fmtDate(x.date)||'—'}${x.note?' · '+esc(x.note):''}</small></span><span class="pick-row-side">${money(x.amount)}</span></button>`).join('')}</div>
+  <div class="hint">Menghilangkan beban akan menghapus entri jurnalnya, sehingga total beban &amp; laba bersih ikut diperbarui.</div>
+  <div class="modal-actions"><button class="btn" data-action="close-modal">Tutup</button></div>`);
+}
+function askDeleteExpense(id){
+  if(!window.canPerm('accounting','delete')){toast('Role Anda tidak punya izin menghapus beban.');return}
+  const e=expenseById(id); if(!e){toast('Beban tidak ditemukan.');return}
+  const name=esc(String((e.expense&&e.expense.name)||e.memo||'Beban'));
+  const amt=(e.lines||[]).reduce((n,l)=>{const a=COA.find(c=>c.code===l.acc); return a&&a.cat==='Beban'?n+(Number(l.debit)||0):n;},0);
+  openModal(`<div class="modal-head"><span class="provider-mark" style="--pm:#b0473a">⚠</span><div><b>Hilangkan beban ini?</b><small>${name}</small></div><button class="modal-close" data-action="close-modal" aria-label="Tutup">×</button></div>
+  <p class="modal-text">Beban <b>${name}</b> sebesar <b>${money(Math.round(amt))}</b> akan dihapus dari pencatatan. Total beban &amp; laba bersih akan ikut diperbarui.</p>
+  <div class="modal-actions"><button class="btn" data-action="expense-remove-open">Kembali</button>
+  <button class="btn btn-danger" data-action="expense-del:${esc(String(id))}">Hilangkan beban</button></div>`);
+}
+function deleteExpense(id){
+  if(!window.canPerm('accounting','delete')){toast('Role Anda tidak punya izin menghapus beban.');return}
+  const j=store.accounting&&Array.isArray(store.accounting.journal)?store.accounting.journal:[];
+  const idx=j.findIndex(e=>String(e&&e.id||'')===String(id||'')&&e&&e.kind==='expense');
+  if(idx<0){toast('Beban tidak ditemukan.');closeModal();return}
+  const [removed]=j.splice(idx,1);
+  if(!saveStore()){j.splice(idx,0,removed);toast('Gagal menghapus beban.');return}
+  closeModal();render('finance',true);
+  toast('Beban dihilangkan.');
 }
 function financeStats(){
   const pendapatan=Math.max(0,accountBalance('4100'));
@@ -4191,18 +4265,20 @@ function financePage(){
     <td style="text-align:right">${canPayPo?`<button class="link-btn" data-action="po-pay:${esc(String(po.id))}">Bayar →</button>`:'<span class="hint-inline">hanya baca</span>'}</td></tr>`).join('')
     :'<tr><td colspan="6" class="empty-state">Tidak ada utang pemasok — semua PO sudah lunas atau belum ada PO.</td></tr>';
   const exList=expenseEntries();
-  const dueCount=exList.filter(x=>x.remindAt&&x.remindAt<=dayKey()).length;
+  const dueCount=exList.filter(x=>x.remindDue).length;
   const bebanMax=Math.max(1,...exList.map(x=>x.amount));
+  const canDelExpense=window.canPerm('accounting','delete');
   const bebanRows=exList.map(x=>{
     const pct=Math.round(x.amount/bebanMax*100);
-    const due=!!(x.remindAt&&x.remindAt<=dayKey());
+    const due=!!x.remindDue;
     const foot=[];
-    if(x.remindAt)foot.push((due?'⏱ Pengingat jatuh tempo ':'📅 Pengingat ')+fmtDate(x.remindAt));
-    if(x.note)foot.push('Keterangan: '+x.note);
+    if(x.remindAt) foot.push((due?'⏱ Pengingat jatuh tempo ':'📅 Pengingat ')+fmtDate(x.remindAt)+(x.remindAck===x.remindAt&&!due?' · sudah dikonfirmasi':''));
+    if(x.note) foot.push('Keterangan: '+x.note);
+    const ackBtn=(due&&canPost)?`<button class="link-btn exp-ack-btn" data-action="expense-remind-ack:${esc(x.id)}">✓ Sudah dibayar/dibaca</button>`:'';
     return `<div class="ingredient"><div><div class="ingredient-name">${esc(x.name)}</div>
       <div class="ingredient-meta">${fmtDate(x.date)||'—'} · ${pct}% dari beban terbesar</div></div>
       <div class="ingredient-stock">${money(x.amount)}</div><div class="stockbar"><i style="width:${pct}%"></i></div>
-      ${foot.length?`<div class="ingredient-note${due?' is-due':''}">${esc(foot.join(' · '))}</div>`:''}</div>`;
+      ${foot.length||ackBtn?`<div class="ingredient-note${due?' is-due':''}"><span>${esc(foot.join(' · '))}</span>${ackBtn}</div>`:''}</div>`;
   }).join('');
   const cats=['','Aset','Liabilitas','Pendapatan','HPP','Beban'].map(c=>`<option value="${c}"${finFilter.cat===c?' selected':''}>${c||'Semua kategori'}</option>`).join('');
   const methods=['','Tunai','Bank/QRIS'].map(m=>`<option value="${m}"${finFilter.method===m?' selected':''}>${m||'Semua metode'}</option>`).join('');
@@ -4247,7 +4323,10 @@ function financePage(){
     <div class="panel">
       <div class="panel-head"><div><div class="panel-title">Beban Operasional</div>
       <div class="panel-caption">Nama beban Anda sendiri · nominal, pengingat tanggal &amp; keterangan${dueCount?` · <b>${dueCount} pengingat jatuh tempo</b>`:''}</div></div>
-      <button class="link-btn" data-action="expense-add">＋ Catat beban</button></div>
+      <div class="panel-actions">
+        ${canPost?'<button class="link-btn" data-action="expense-add">＋ Catat beban</button>':''}
+        ${canDelExpense?'<button class="link-btn link-btn-danger" data-action="expense-remove-open">－ Hilangkan beban</button>':''}
+      </div></div>
       <div class="inventory-list">${bebanRows||'<div class="empty-state">Belum ada beban tercatat — klik <b>＋ Catat beban</b> untuk mencatatnya.</div>'}</div>
     </div>
   </div>
@@ -6456,6 +6535,8 @@ const ACTION_PERM={
   'menu-bom-add':['recipes','update'],'menu-bom-remove:':['recipes','update'],'menu-open-studio:':['recipes','read'],
   'journal-add':['accounting','create'],'journal-save':['accounting','create'],'journal-line-add':['accounting','create'],'export-journal':['accounting','export'],
   'expense-add':['accounting','create'],'expense-save':['accounting','create'],
+  'expense-remove-open':['accounting','delete'],'expense-del-ask:':['accounting','delete'],'expense-del:':['accounting','delete'],
+  'expense-remind-ack:':['accounting','update'],'expense-remind-confirm:':['accounting','update'],
   'staff-toggle:':['staff','update'],'staff-del:':['staff','delete'],'staff-del-confirm:':['staff','delete'],'staff-perms:':['permissions','update'],
   'staff-add':['staff','create'],'staff-add-save':['staff','create'],'staff-edit:':['staff','update'],'staff-edit-save:':['staff','update'],
   'staff-deact-confirm:':['staff','update'],'staff-perms-save:':['permissions','update'],
@@ -6640,6 +6721,11 @@ document.addEventListener('click',e=>{
   if(action==='journal-add'){openJournalEntry();return}
   if(action==='expense-add'){openExpenseEntry();return}
   if(action==='expense-save'){saveExpense();return}
+  if(action==='expense-remove-open'){openExpenseRemove();return}
+  if(action && action.startsWith('expense-del-ask:')){askDeleteExpense(action.slice('expense-del-ask:'.length));return}
+  if(action && action.startsWith('expense-del:')){deleteExpense(action.slice('expense-del:'.length));return}
+  if(action && action.startsWith('expense-remind-ack:')){ackExpenseRemind(action.slice('expense-remind-ack:'.length));return}
+  if(action && action.startsWith('expense-remind-confirm:')){confirmExpenseRemind(action.slice('expense-remind-confirm:'.length));return}
   if(action==='fin-clear'){finFilter={from:'',to:'',cat:'',method:''};render('finance',true);toast('Filter jurnal direset.');return}
   /* --- Laporan (Blok H) --- */
   if(action.startsWith('rep-type:')){repState.type=arg||'sales';render('reports',true);return}

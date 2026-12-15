@@ -3698,3 +3698,18 @@ html[data-theme="midnight"] select.bom-cell-in{
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+/* Beban operasional: panel actions, konfirmasi pengingat, hapus */
+.panel-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.link-btn-danger{color:#9a3b30;border-color:rgba(154,59,48,.35)}
+.link-btn-danger:hover{background:rgba(154,59,48,.06)}
+.exp-ack-btn{margin-left:8px;font-size:10px;font-weight:700;padding:3px 8px;border-radius:999px;border:1px solid rgba(122,143,82,.45);background:#f4f8ee;color:#5a6e35;cursor:pointer;white-space:nowrap}
+.exp-ack-btn:hover{background:#eaf2dd}
+.ingredient-note{display:flex;gap:6px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.ingredient-note > span{flex:1;min-width:0}
+.pick-list{display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto;margin:8px 0}
+.pick-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;cursor:pointer}
+.pick-row:hover{background:#fbf7ef;border-color:#d8c9a8}
+.pick-row-main b{display:block;font-size:13px;color:var(--ink)}
+.pick-row-main small{display:block;font-size:10px;color:var(--muted);margin-top:2px}
+.pick-row-side{font-size:12px;font-weight:700;color:var(--ink);white-space:nowrap}
