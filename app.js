@@ -612,8 +612,8 @@ function pelayanPage(){
   const servedRows=served.length?served.map(o=>{
     const t=esc(String(o.table||o.guest||'-'));
     const name=esc(String(o.guest||'Tamu'));
-    const items=pelayanItems(o).map(i=>esc(i.name)+' x'+i.qty).join(', ') || '-';
-    const when=esc(String(o.servedAt?fmtTime(o.servedAt):o.time||''));
+    const items=esc((o.detail&&o.detail.length)?o.detail.map(i=>i.qty+'x '+i.name).join(', '):(o.items||'-'));
+    const when=esc(String(o.servedAt?fmtHm(Number(o.servedAt)):o.time||''));
     return '<tr><td><b>'+t+'</b><span class="subcell">'+name+'</span></td>'+
       '<td>'+items+'</td>'+
       '<td>'+when+'</td>'+
