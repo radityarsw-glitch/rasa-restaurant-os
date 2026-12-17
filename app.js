@@ -1566,8 +1566,11 @@ function myOrdersPanel(){
   const body=mine.length?mine.map(o=>{
     const lines=(o.detail||[]).map(d=>'<li>'+d.qty+'× '+esc(d.name)+'<span>'+money(d.price*d.qty)+'</span></li>').join('');
     const cancelled=o.cls==='cancelled';
+    /* Tombol Batalkan disembunyikan begitu pesanan berjalan: Diproses (preparing),
+       Siap (ready), Diantar (delivering) & Tersaji (served) — hanya struk yang tampil. */
+    const running=['preparing','ready','delivering','served'].indexOf(String(o.cls))>=0;
     const actions=cancelled?'<div class="my-order-actions"><span class="cancelled-note">Pesanan dibatalkan</span></div>'
-      :'<div class="my-order-actions">'+receiptBtn(o.id)+'<button class="btn btn-ghost" data-action="cancel-order:'+esc(String(o.id))+'">Batalkan pesanan</button></div>';
+      :'<div class="my-order-actions">'+receiptBtn(o.id)+(running?'':'<button class="btn btn-ghost" data-action="cancel-order:'+esc(String(o.id))+'">Batalkan pesanan</button>')+'</div>';
     return '<div class="my-order'+(cancelled?' is-cancelled':'')+'"><div class="my-order-top"><b>'+o.id+'</b><span class="status '+o.cls+'">'+o.status+'</span><small>'+o.time+' · '+esc(o.method||o.type)+'</small></div>'+
       '<ul class="my-order-items">'+lines+'</ul>'+
       '<div class="my-order-foot"><span>Total pembayaran'+(o.guest?' · '+esc(o.guest):'')+'</span><b>'+o.total+'</b></div>'+actions+'</div>';
