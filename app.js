@@ -44,8 +44,18 @@ const THEMES=[
 function archivedOrders(){return Array.isArray(store.archive)?store.archive:[]}
 function historyOrders(){return orders.concat(archivedOrders())}
 function liveOrders(){return historyOrders().filter(o=>o.cls!=='cancelled')}
-function salesTotal(){return liveOrders().reduce((n,o)=>n+parseRp(o.total),0)}
-function avgTicket(){const l=liveOrders();return l.length?Math.round(salesTotal()/l.length):0}
+/* ---------- SATU sumber angka untuk Ringkasan ----------
+   Semua kartu Ringkasan (owner & role), grafik "Tren penjualan", panel
+   "Penjualan per channel" dan daftar "Pesanan terbaru" memakai pesanan yang
+   berlaku HARI INI dari fungsi-fungsi di bawah — jadi angkanya tidak pernah
+   lagi bentrok (total transaksi, jumlah pesanan, jumlah reservasi).
+   Pesanan yang pindah ke arsip saat workspace Pesanan dikosongkan tetap ikut
+   selama harinya hari ini, sehingga data Ringkasan tidak hilang. */
+function sumOrders(list){return (list||[]).reduce((n,o)=>n+parseRp(o.total),0)}
+function todayOrders(){const k=todayIso();return historyOrders().filter(o=>orderDay(o)===k)}
+function todayLive(){return todayOrders().filter(o=>o.cls!=='cancelled')}
+function salesTotal(){return sumOrders(todayLive())}
+function avgTicket(){const l=todayLive();return l.length?Math.round(sumOrders(l)/l.length):0}
 /* ---------- Master meja & mesin ketersediaan reservasi ----------
    Status meja selalu dihitung dari data reservasi di store (bukan warna
    semata): satu meja dianggap terpakai bila ada reservasi aktif
@@ -155,14 +165,21 @@ function usedTables(){
   });
   return Object.keys(t).length;
 }
-function channelStats(){
+function channelStats(list){
+  /* `list` opsional: laporan memakai pesanan pada periode pilihannya,
+     Ringkasan memakai pesanan hari ini (default) — satu sumber yang sama. */
+  const src=Array.isArray(list)?list:todayLive();
   const sum=arr=>arr.reduce((n,o)=>n+parseRp(o.total),0);
   const groups=[
-    {icon:'⌗',name:'QR Self-service',list:liveOrders().filter(o=>/QR/i.test(o.type||''))},
-    {icon:'▣',name:'POS Walk-in',list:liveOrders().filter(o=>/POS/i.test(o.type||''))},
-    {icon:'▦',name:'Reservasi',list:liveOrders().filter(o=>/Reserv/i.test(o.type||''))}
+    {icon:'⌗',name:'QR Self-service',list:src.filter(o=>/QR/i.test(o.type||''))},
+    {icon:'▣',name:'POS Walk-in',list:src.filter(o=>/POS/i.test(o.type||''))},
+    {icon:'▦',name:'Reservasi',list:src.filter(o=>/Reserv/i.test(o.type||''))}
   ];
-  const base=Math.max(1,groups.reduce((n,g)=>n+sum(g.list),0));
+  /* pesanan dengan channel lain (bila ada) tetap dihitung supaya jumlah
+     channel selalu sama persis dengan total pesanan di kartu Ringkasan */
+  const matched=groups.reduce((n,g)=>n+g.list.length,0);
+  if(matched<src.length)groups.push({icon:'•',name:'Lainnya',list:src.filter(o=>!/QR|POS|Reserv/i.test(String(o.type||'')))});
+  const base=Math.max(1,sum(src));
   return groups.map(g=>({icon:g.icon,name:g.name,count:g.list.length,value:sum(g.list),
     share:Math.round(sum(g.list)/base*100)}));
 }
@@ -217,9 +234,14 @@ function orderHourToday(o){
 function salesSeries(){
   const hours=[];
   for(let h=0;h<24;h++)hours.push({h:h,sales:0,count:0});
+  const nowH=new Date().getHours();
   historyOrders().forEach(o=>{
-    const hh=orderHourToday(o);
-    if(hh==null)return;
+    if(o&&o.cls==='cancelled')return;
+    let hh=orderHourToday(o);
+    /* pesanan hari ini yang jamnya tidak terbaca (data lama tanpa timestamp)
+       dihitung pada jam berlaku — jumlah per jam selalu sama dengan total
+       yang tertulis di kartu Ringkasan dan di ringkasan grafik */
+    if(hh==null){if(orderDay(o)!==todayIso())return;hh=nowH;}
     hours[hh].sales+=parseRp(o.total);
     hours[hh].count++;
   });
@@ -248,48 +270,57 @@ function smoothPath(pts){
   return d;
 }
 function chart(){
-  const sales=salesTotal();
-  const count=liveOrders().length;
-  const hours=salesSeries();
+  const hours=salesSeries();                 /* penjualan per jam HARI INI */
   const todayCount=hours.reduce((n,x)=>n+x.count,0);
+  const todaySales=hours.reduce((n,x)=>n+x.sales,0);   /* = jumlah seluruh titik garis */
   const nowH=new Date().getHours();
   const withData=hours.filter(x=>x.count>0);
-  /* Rentang jam yang berlaku: dari jam pesanan pertama sampai jam SEKARANG —
-     bila masih ada pesanan melewati jam sekarang, sumbu ikut sampai jam terakhir. */
+  /* Rentang sumbu-X: dari jam pesanan pertama sampai jam SEKARANG (atau jam
+     terakhir bila ada pesanan melewati jam sekarang). Jam-jam SETELAHNYA tidak
+     ikut — waktunya belum terjadi sehingga nilainya memang 0; mengikutkan jam
+     masa depan itulah yang membuat grafik jatuh ke nol palsu dan badge tren
+     terbaca "Turun 100%". */
   let from,to;
   if(withData.length){
     from=Math.min(withData[0].h,nowH);
     to=Math.max(withData[withData.length-1].h,nowH);
   }else{
-    from=Math.max(0,Math.min(8,nowH));   /* belum ada data — mulai dari 08.00 */
+    from=Math.max(0,Math.min(8,nowH));       /* belum ada data — mulai 08.00 */
     to=nowH;
   }
   from=Math.max(0,Math.min(23,from));
   to=Math.max(0,Math.min(23,to));
-  if(to-from<3){ /* rentang terlalu sempit — lebarkan agar tetap terbaca */
-    from=Math.max(0,Math.min(from-1,20));
-    to=Math.min(23,Math.max(to+1,from+3));
-  }
+  /* Rentang terlalu sempit dilebarkan ke arah jam LAMPAU, bukan ke depan,
+     agar garis selalu berhenti tepat di titik "sekarang". */
+  if(to-from<3)from=Math.max(0,from-(3-(to-from)));
+  if(to-from<3)to=Math.min(23,to+(3-(to-from)));
+  /* Titik garis hanya sampai jam yang sudah berlaku / yang punya data. */
+  const lastData=withData.length?withData[withData.length-1].h:nowH;
+  const lineEnd=Math.max(from,Math.min(to,Math.max(nowH,lastData)));
   const span=Math.max(1,to-from);
-  const vals=[];for(let h=from;h<=to;h++)vals.push(hours[h].sales);
+  const vals=[];for(let h=from;h<=lineEnd;h++)vals.push(hours[h].sales);
   const peak=Math.max.apply(null,vals);
-  const top=niceCeil(todayCount?Math.max(1,peak):500000);   /* skala tetap wajar saat data masih kosong */
-  const avg=vals.reduce((n,v)=>n+v,0)/vals.length;
+  const top=niceCeil(todayCount?Math.max(1,peak):500000);   /* skala mengikuti puncak penjualan asli */
+  const avg=vals.length?vals.reduce((n,v)=>n+v,0)/vals.length:0;
   const xOf=h=>((h-from)/span)*CHART_W;
   const yOf=v=>CHART_H-6-(v/top)*(CHART_H-14);
-  const pts=[];for(let h=from;h<=to;h++)pts.push({x:xOf(h),y:yOf(hours[h].sales),h:h,v:hours[h].sales,c:hours[h].count});
+  const pts=[];for(let h=from;h<=lineEnd;h++)pts.push({x:xOf(h),y:yOf(hours[h].sales),h:h,v:hours[h].sales,c:hours[h].count});
   const line=smoothPath(pts);
   const grid=[top,top*.75,top*.5,top*.25].map(v=>'<div class="gridline"><span>'+shortMoney(v)+'</span></div>').join('');
   const hh=h=>String(h).padStart(2,'0')+'.00';
   const midH=Math.round((from+to)/2);
   const nowIn=nowH>=from&&nowH<=to;   /* jam berlaku ikut ditandai pada sumbu */
   const labelH=[from,midH,to].concat(nowIn?[nowH]:[]).filter((v,i,a)=>a.indexOf(v)===i).sort((a,b)=>a-b);
-  const labels=labelH.map(h=>'<span>'+hh(h)+(h===nowH?' · sekarang':'')+'</span>').join('');
+  const labels=labelH.map(h=>'<span>'+hh(h)+(h===nowH?' — sekarang':'')+'</span>').join('');
   /* penanda waktu sekarang pada sumbu jam */
   const nowX=nowIn?xOf(nowH):0;
   const nowLine=nowIn?`<line class="chart-now" x1="${nowX.toFixed(2)}" y1="0" x2="${nowX.toFixed(2)}" y2="${CHART_H}"/>`:'';
   const dots=pts.filter(p=>p.c>0).map(p=>`<circle class="dot-today" r="3.2" cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}"><title>${hh(p.h)} · ${money(p.v)} · ${p.c} transaksi</title></circle>`).join('');
   const nowDot=nowIn?`<circle class="dot-now" r="3" cx="${nowX.toFixed(2)}" cy="${yOf(hours[nowH].sales).toFixed(2)}"/>`:'';
+  /* Badge tren: hanya membandingkan jam yang SUDAH berlaku — separuh awal vs
+     separuh akhir dari rentang sampai jam sekarang. Jam masa depan tidak
+     dihitung, jadi tidak ada lagi bacaan "Turun 100%" dari jam berikutnya
+     yang memang masih Rp 0 karena belum terjadi. */
   const half=Math.max(1,Math.floor(vals.length/2));
   const early=vals.slice(0,half).reduce((n,v)=>n+v,0);
   const late=vals.slice(-half).reduce((n,v)=>n+v,0);
@@ -297,12 +328,15 @@ function chart(){
   if(!todayCount){trendTxt='Belum ada transaksi hari ini';trendCls='is-muted'}
   else if(early===0&&late===0){trendTxt='Belum ada penjualan';trendCls='is-muted'}
   else if(early===0){trendTxt='↗ Mulai terisi';trendCls='is-up'}
-  else{const pct=Math.round((late-early)/early*100);
-    trendTxt=(pct>=0?'↗ Naik ':'↘ Turun ')+Math.abs(pct)+'%';
-    trendCls=pct<0?'is-warn':'is-up'}
+  else{
+    const pct=Math.round((late-early)/early*100);
+    trendTxt=pct===0?'→ Datar':(pct>0?'↗ Naik ':'↘ Turun ')+Math.abs(pct)+'%';
+    trendCls=pct===0?'is-muted':(pct<0?'is-warn':'is-up');
+  }
   const svg=`<svg viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="none" role="img" aria-label="Grafik penjualan per jam hari ini">${nowLine}${todayCount?`<path class="line-avg" d="M0 ${yOf(avg).toFixed(2)} L${CHART_W} ${yOf(avg).toFixed(2)}" fill="none" stroke="#e6d5b4" stroke-width="2" vector-effect="non-scaling-stroke" stroke-dasharray="5 5"/>`:''}<path class="line-today" d="${line}" fill="none" stroke="#a97c2c" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>${dots}${nowDot}</svg>`;
-  return `<div class="panel"><div class="panel-head"><div><div class="panel-title">Tren penjualan</div><div class="panel-caption">Penjualan per jam hari ini — dihitung dari waktu pesanan yang berlaku</div></div><div class="legend"><span><i></i>Hari ini</span><span><i class="lg-avg"></i>Rata-rata / jam</span><span><i class="lg-now"></i>Sekarang</span></div></div><div class="sales-summary"><div class="sales-total" data-count="${sales}">${money(sales)}</div><div class="sales-change">${count} transaksi</div><span class="chart-trend ${trendCls}">${trendTxt}</span></div><div class="chart${todayCount?'':' is-empty'}"><div class="chart-grid">${grid}</div>${svg}<div class="chart-days">${labels}</div>${todayCount?'':'<div class="chart-empty">Belum ada transaksi hari ini — grafik akan terisi otomatis saat pesanan masuk.</div>'}</div></div>`;
+  return `<div class="panel"><div class="panel-head"><div><div class="panel-title">Tren penjualan</div><div class="panel-caption">Penjualan per jam hari ini — dihitung dari waktu pesanan yang berlaku</div></div><div class="legend"><span><i></i>Hari ini</span><span><i class="lg-avg"></i>Rata-rata / jam</span><span><i class="lg-now"></i>Sekarang</span></div></div><div class="sales-summary"><div class="sales-total" data-count="${todaySales}">${money(todaySales)}</div><div class="sales-change">${todayCount} transaksi</div><span class="chart-trend ${trendCls}">${trendTxt}</span></div><div class="chart${todayCount?'':' is-empty'}"><div class="chart-grid">${grid}</div>${svg}<div class="chart-days">${labels}</div>${todayCount?'':'<div class="chart-empty">Belum ada transaksi hari ini — grafik akan terisi otomatis saat pesanan masuk.</div>'}</div></div>`;
 }
+
 /* Animasi: garis "terbuka" dari kiri ke kanan tiap kali grafik dirender,
    lalu angka total penjualan ikut berhitung naik mengikuti data. */
 function animateChart(){
@@ -319,7 +353,7 @@ function animateChart(){
   };
   requestAnimationFrame(step);
 }
-function channels(){const g=channelStats();return `<div class="panel"><div class="panel-head"><div><div class="panel-title">Penjualan per channel</div><div class="panel-caption">Kontribusi transaksi tersimpan</div></div><button class="link-btn" data-page="reports">Detail</button></div><div class="channel-list">${g.map((c,i)=>`<div class="channel-row"><span class="channel-icon">${c.icon}</span><div><div class="channel-name">${c.name}</div><div class="channel-orders">${c.count} pesanan</div></div><div class="channel-right"><div class="channel-value">${c.value>=1000000?(c.value/1000000).toFixed(2).replace('.',',')+' jt':Math.round(c.value/1000)+' rb'}</div><div class="channel-share">${c.share}% penjualan</div></div><div class="progress${i===1?' p2':i===2?' p3':''}"><i style="width:${c.share}%"></i></div></div>`).join('')}</div></div>`}
+function channels(){const g=channelStats();return `<div class="panel"><div class="panel-head"><div><div class="panel-title">Penjualan per channel</div><div class="panel-caption">Kontribusi transaksi hari ini</div></div><button class="link-btn" data-page="reports">Detail</button></div><div class="channel-list">${g.map((c,i)=>`<div class="channel-row"><span class="channel-icon">${c.icon}</span><div><div class="channel-name">${c.name}</div><div class="channel-orders">${c.count} pesanan</div></div><div class="channel-right"><div class="channel-value">${c.value>=1000000?(c.value/1000000).toFixed(2).replace('.',',')+' jt':Math.round(c.value/1000)+' rb'}</div><div class="channel-share">${c.share}% penjualan</div></div><div class="progress${i===1?' p2':i===2?' p3':''}"><i style="width:${c.share}%"></i></div></div>`).join('')}</div></div>`}
 function inventory(){
   const low=products.filter(p=>productStock(p)<=10).slice(0,4);
   const rows=low.length?low.map(p=>{
@@ -332,7 +366,7 @@ function inventory(){
   return `<div class="panel"><div class="panel-head"><div><div class="panel-title">Perlu restock</div><div class="panel-caption">Item menu dengan stok menipis · stok produk ber-resep dihitung otomatis dari bahan baku</div></div><button class="link-btn" data-page="inventory">Kelola stok →</button></div><div class="inventory-list">${rows}</div></div>`;
 }
 function ledger(){
-  const rows=historyOrders().filter(o=>o.cls!=='cancelled').slice(-2).reverse();
+  const rows=todayOrders().filter(o=>o.cls!=='cancelled').slice(-2).reverse();
   const body=rows.length?rows.map(o=>{
     const v=parseRp(o.total),ref=String(o.id||'').replace('#','');
     const akun=/QR/i.test(o.type||'')?'Bank / Gateway':(/Reserv/i.test(o.type||'')?'Titipan DP':'Kas kasir');
@@ -352,20 +386,20 @@ function dashboardLogoutBtn(){
 }
 function dashboard(){
   const sales=salesTotal();      /* termasuk arsip — tidak hilang saat workspace dikosongkan */
-  const live=liveOrders();
-  const g=channelStats();
+  const live=todayLive();
+  const g=channelStats(live);
   const resCount=(store.reservations||[]).length;   /* ikut tersinkron penuh; wewenang dicabut = akses ditutup, data tidak dihapus */
   const used=usedTables();
   const pct=Math.round(used/tableCount()*100);
   return `${heading(greeting(),'Berikut ringkasan operasional restoran Anda hari ini — ikut berubah mengikuti data pesanan, menu, dan reservasi. Semua perubahan tersimpan otomatis.','<button class="btn" data-action="refresh-dash"><span class="btn-icon">↻</span> Segarkan</button>'+(window.canPerm('settings','delete')?'<button class="btn btn-danger" data-action="reset-data"><span class="btn-icon">↺</span> Reset Data</button>':'')+dashboardLogoutBtn())}
   <div class="stats-grid">
     ${stat('Penjualan hari ini',money(sales),'dari '+live.length+' pesanan tercatat','↗',live.length?'↗ '+live.length+' transaksi':'—')}
-    ${stat('Pesanan masuk',String(orders.length),g[0].count+' QR · '+g[1].count+' POS · '+resCount+' reservasi','▤',orders.filter(o=>o.cls==='preparing').length+' perlu diproses')}
+    ${stat('Pesanan masuk',String(live.length),g[0].count+' QR · '+g[1].count+' POS · '+g[2].count+' reservasi','▤',todayOrders().filter(o=>o.cls==='preparing').length+' perlu diproses')}
     ${stat('Rata-rata transaksi',money(avgTicket()),'dari '+live.length+' transaksi','◉',live.length?live.length+' nota':'—')}
     ${stat('Meja terisi',used+' / '+tableCount()+' meja',pct+'% kapasitas restoran','▦',resCount+' reservasi tersimpan')}
   </div>
   ${onboardPanel()}
-  <div class="dashboard-grid">${chart()}${channels()}</div><div style="margin-bottom:14px">${orderTable(historyOrders())}</div><div class="bottom-grid">${inventory()}${ledger()}</div>`
+  <div class="dashboard-grid">${chart()}${channels()}</div><div style="margin-bottom:14px">${orderTable(todayOrders())}</div><div class="bottom-grid">${inventory()}${ledger()}</div>`
 }
 function ordersPage(){
   promoteDueScheduled();
@@ -4599,7 +4633,7 @@ function reportSales(range){
       <td style="text-align:right">${money(p.rev)}</td>
       <td style="text-align:right">${p.pid?`<button class="link-btn" data-action="rep-drill:prod|${esc(p.pid)}">Transaksi</button>`:'—'}</td></tr>`).join('')
     :'<tr><td colspan="4" class="empty-state">Belum ada item terjual pada periode ini.</td></tr>';
-  const ch=channelStats();
+  const ch=channelStats(list);
   const csv=[['laporan','penjualan'],['periode',range.label+' ('+range.from+' s/d '+range.to+')'],[],
     ['tanggal','jumlah_transaksi','pendapatan','hpp','laba_kotor']];
   dayKeys.forEach(d=>{

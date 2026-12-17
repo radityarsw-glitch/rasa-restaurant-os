@@ -182,7 +182,7 @@ window.RasaRoles = (function () {
   }
 
   function dashManager() {
-    const sales = salesTotal(), live = liveOrders(), g = channelStats();
+    const sales = salesTotal(), live = todayLive(), g = channelStats(live);
     const prep = orders.filter(o => o.cls === 'preparing').length;
     const ready = orders.filter(o => o.cls === 'ready').length;
     const stockOf = p => (window.RasaProductStock ? window.RasaProductStock(p) : (Number(p.stock) || 0));
@@ -196,19 +196,19 @@ window.RasaRoles = (function () {
       ${stat('Tim aktif', String(staffN || '—'), 'akun staf terdaftar', '♟', currentRole() ? 'role ' + ROLE_LABELS[currentRole()] : '')}
     </div>
     <div class="dashboard-grid">${chart()}${channels()}</div>
-    <div style="margin-bottom:14px">${orderTable(historyOrders())}</div>
+    <div style="margin-bottom:14px">${orderTable(todayOrders())}</div>
     <div class="bottom-grid">${inventory()}${ledger()}</div>`;
   }
 
   function dashKasir() {
-    const live = liveOrders();
-    const paid = orders.filter(o => o.cls === 'paid').length;
-    const g = channelStats();
+    const live = todayLive();
+    const paid = todayOrders().filter(o => o.cls === 'paid').length;
+    const g = channelStats(live);
     return `${roleHeading('Ringkasan Kasir', 'Fokus transaksi, pembayaran, dan struk hari ini. Gunakan halaman Menu untuk membuat pesanan baru.')}
     <div class="stats-grid">
       ${stat('Pendapatan hari ini', money(salesTotal()), 'semua channel', '↗', live.length + ' nota')}
       ${stat('Rata-rata struk', money(avgTicket()), 'per transaksi', '◉', live.length ? live.length + ' nota' : '—')}
-      ${stat('Sudah dibayar', String(paid), 'transaksi lunas', '✓', orders.length + ' total order')}
+      ${stat('Sudah dibayar', String(paid), 'transaksi lunas', '✓', todayOrders().length + ' total order')}
       ${stat('Channel', g[0].count + ' QR · ' + g[1].count + ' POS', g[2].count + ' reservasi', '▤', 'sumber pesanan')}
     </div>
     <div class="quick-row">
@@ -216,7 +216,7 @@ window.RasaRoles = (function () {
       <button class="btn" data-page="orders">▤ Pesanan</button>
       <button class="btn" data-page="reservations">▦ Reservasi</button>
     </div>
-    <div style="margin-bottom:14px">${orderTable(historyOrders().slice(0, 8))}</div>
+    <div style="margin-bottom:14px">${orderTable(todayOrders().slice(0, 8))}</div>
     <div class="bottom-grid">${channels()}${ledger()}</div>`;
   }
 
@@ -282,7 +282,7 @@ window.RasaRoles = (function () {
     </div>
     <div class="panel"><div class="panel-head"><div><div class="panel-title">Reservasi terbaru</div><div class="panel-caption">Prioritas sambut tamu & penempatan meja</div></div><button class="link-btn" data-page="reservations">Semua reservasi →</button></div>
       <div class="table-wrap"><table><thead><tr><th>Tamu</th><th>Jadwal</th><th>Meja</th><th>Orang</th><th>Status</th><th>Pembayaran</th></tr></thead><tbody>${resRows}</tbody></table></div></div>
-    ${orderTable(historyOrders().slice(0, 6))}`;
+    ${orderTable(todayOrders().slice(0, 6))}`;
   }
 
   function defaultDashboards() {
