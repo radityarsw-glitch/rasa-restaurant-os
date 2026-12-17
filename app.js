@@ -609,6 +609,16 @@ function pelayanPage(){
     '<td><span class="status '+(r.status==='ready'?'ready':'preparing')+'">'+(r.status==='ready'?'Terkonfirmasi':'Menunggu')+'</span></td></tr>';
   }).join('')
     :'<tr><td colspan="5" class="empty-state">Belum ada reservasi — tambah lewat halaman Reservasi.</td></tr>';
+  const servedRows=served.length?served.map(o=>{
+    const t=esc(String(o.table||o.guest||'-'));
+    const name=esc(String(o.guest||'Tamu'));
+    const items=pelayanItems(o).map(i=>esc(i.name)+' x'+i.qty).join(', ') || '-';
+    const when=esc(String(o.servedAt?fmtTime(o.servedAt):o.time||''));
+    return '<tr><td><b>'+t+'</b><span class="subcell">'+name+'</span></td>'+
+      '<td>'+items+'</td>'+
+      '<td>'+when+'</td>'+
+      '<td><span class="status served">Tersaji</span></td></tr>';
+  }).join(''):'<tr><td colspan="4" class="empty-state">Belum ada pesanan selesai diantar.</td></tr>';
   return `${heading('Antar Ke Meja','Alur disederhanakan: pesanan <b>siap dari dapur</b> → pelayan menekan <b>Acc &amp; antar</b> → langsung ditandai <b>Tersaji</b>. Tidak ada tahap "sedang diantar" agar alur kerja tidak membingungkan.','<button class="btn" data-action="refresh-pelayan"><span class="btn-icon">↻</span> Segarkan</button>')}
   <div class="stats-grid">
     ${stat('Menunggu Acc pelayan',String(ready.length),'siap dari dapur · perlu diantar','✓',ready.length?'segera antar':'lancar')}
@@ -616,12 +626,13 @@ function pelayanPage(){
     ${stat('Sedang dimasak',String(prep.length),'masih di dapur','♨',prep.length?prep.length+' antrean':'lancar')}
     ${stat('Meja terisi',used+' / '+tableCount(),'berdasarkan reservasi aktif','▦',resList.length+' jadwal berikutnya')}
   </div>
-  <div class="kitchen-board">
+  <div class="kitchen-board kitchen-board-single">
     ${pelayanCol('Siap diantar',toServe,o=>o.cls==='delivering'
       ?'<button class="btn" data-action="deliver-done:'+esc(String(o.id))+'">Sampai di meja ✓</button>'
       :'<button class="btn btn-primary" data-action="serve-order:'+esc(String(o.id))+'">Acc &amp; antar ✓</button>','Tidak ada pesanan yang menunggu. Semua sudah tersaji.')}
-    ${pelayanCol('Selesai · tersaji',served,o=>'<span class="status served">Tersaji</span>','Belum ada pesanan selesai diantar.')}
   </div>
+  <div class="panel" style="margin-top:14px"><div class="panel-head"><div><div class="panel-title">Selesai · tersaji</div><div class="panel-caption">Pesanan yang sudah diantar dan diterima tamu</div></div></div>
+    <div class="table-wrap"><table><thead><tr><th>Meja / Tamu</th><th>Pesanan</th><th>Waktu</th><th>Status</th></tr></thead><tbody>${servedRows}</tbody></table></div></div>
   <div class="panel" style="margin-top:14px"><div class="panel-head"><div><div class="panel-title">Reservasi berikutnya</div><div class="panel-caption">Sambut tamu & siapkan meja sebelum pesanan diantar</div></div><button class="link-btn" data-page="reservations">Semua reservasi →</button></div>
     <div class="table-wrap"><table><thead><tr><th>Tamu</th><th>Jadwal</th><th>Meja</th><th>Orang</th><th>Status</th></tr></thead><tbody>${resRows}</tbody></table></div></div>`;
 }
@@ -652,9 +663,9 @@ function resSchedRemainMin(r){
   return Math.max(0,Math.round((e-Date.now())/60000));
 }
 function pelayanMejaPage(){
+  const now=Date.now();
   const all=sortedReservations().filter(r=>r&&r.status!=='cancelled');
-  const busy=all.filter(resTableBusyNow);                     /* meja sedang terisi */
-  const cleared=busy.filter(r=>Number(r.clearedAt)>0);        /* sudah di-Acc kosong */
+  const busy=all.filter(resTableBusyNow);                     /* meja sedang terisi (efektif) */
   const pending=busy.filter(r=>!(Number(r.clearedAt)>0));     /* menunggu Acc pelayan */
   const usedNow=usedTables();
   const free=Math.max(0,tableCount()-usedNow);
@@ -669,18 +680,15 @@ function pelayanMejaPage(){
       '<small>'+esc(String(r.guests))+' orang (kap. '+cap+')<br>'+fmtDate(r.date)+' · '+esc(String(r.time||''))+' – '+esc(endOfResLabel(r)||'')+' · sisa durasi '+remain+' menit</small>'+
       '</div><div class="booking-side">'+
       (already
-        ?'<span class="status ready">Meja sudah kosong ✓</span><small class="booking-hist">Di-Acc pukul '+esc(clearedAt)+' — meja kembali Tersedia</small>'
+        ?'<span class="status ready">Meja sudah kosong ✓</span><small class="booking-hist">Di-Acc pukul '+esc(clearedAt)+' — meja kembali Tersedia &amp; bisa dipesan lagi</small>'
         :'<span class="status preparing">Terisi</span><button class="btn btn-primary" data-action="acc-clear-table:'+rid+'" title="Tandai meja sudah kosong sebelum durasi berakhir" aria-label="Acc meja '+esc(String(r.table))+' kosong">✓ Acc Meja Kosong</button>')+
       '</div></div>';
   };
   const pendingGrid=pending.length?pending.map(card).join('')
-    :'<div class="empty-block"><span class="empty-icon">⌂</span><b>Tidak ada meja yang menunggu Acc</b><small>Semua meja terisi sudah di-Acc kosong, atau belum ada reservasi yang sedang berlangsung.</small></div>';
-  const clearedGrid=cleared.length?cleared.map(card).join('')
-    :'<div class="empty-block"><span class="empty-icon">✓</span><b>Belum ada Acc meja kosong</b><small>Meja yang Anda Acc kosong lebih awal akan muncul di sini beserta jam Acc-nya.</small></div>';
+    :'<div class="empty-block"><span class="empty-icon">⌂</span><b>Tidak ada meja yang menunggu Acc</b><small>Tidak ada reservasi yang sedang berlangsung, atau semua meja sudah di-Acc kosong.</small></div>';
   return `${heading('Kosongkan Meja','Tugas pelayan — <b>Acc meja yang sudah tamu tinggalkan</b> sebelum durasi reservasi habis. Begitu di-Acc, status meja otomatis berubah menjadi <b>Tersedia</b> dan siap dipakai reservasi berikutnya.','<button class="btn" data-action="refresh-pelayan"><span class="btn-icon">↻</span> Segarkan</button>')}
-  <div class="stats-grid">${stat('Perlu di-Acc',String(pending.length),'meja terisi menunggu konfirmasi','⌂',pending.length?'segera Acc':'lancar')}${stat('Sudah di-Acc',String(cleared.length),'dikosongkan lebih awal hari ini','✓',cleared.length?cleared.length+' meja':'belum ada')}${stat('Meja terisi',usedNow+' / '+tableCount(),'berdasarkan reservasi aktif','▦','')}${stat('Meja tersedia',free+' meja','siap untuk tamu berikutnya','◈','')}</div>
-  <div class="panel"><div class="panel-head"><div><div class="panel-title">Meja terisi · menunggu Acc</div><div class="panel-caption">Durasi meja masih berjalan — Acc bila tamu sudah pergi agar meja bebas lebih awal</div></div></div><div class="booking-grid">${pendingGrid}</div></div>
-  <div class="panel" style="margin-top:14px"><div class="panel-head"><div><div class="panel-title">Sudah di-Acc kosong</div><div class="panel-caption">Meja yang dikosongkan lebih awal — statusnya sudah kembali Tersedia</div></div><button class="link-btn" data-page="reservations">Semua reservasi →</button></div><div class="booking-grid">${clearedGrid}</div></div>`;
+  <div class="stats-grid">${stat('Perlu di-Acc',String(pending.length),'meja terisi menunggu konfirmasi','⌂',pending.length?'segera Acc':'lancar')}${stat('Meja terisi',usedNow+' / '+tableCount(),'berdasarkan reservasi aktif','▦','')}${stat('Meja tersedia',free+' meja','siap untuk tamu berikutnya','◈','')}</div>
+  <div class="panel"><div class="panel-head"><div><div class="panel-title">Meja terisi · menunggu Acc</div><div class="panel-caption">Durasi meja masih berjalan — Acc bila tamu sudah pergi agar meja bebas lebih awal</div></div></div><div class="booking-grid">${pendingGrid}</div></div>`;
 }
 
 function reservationsPage(){
@@ -5984,7 +5992,7 @@ function accClearTable(id){
   r.history=hist.slice(-20);r.updatedAt=now;
   if(!saveStore()){r.clearedAt=backup;r.history=hist.slice(0,-1);toast('Gagal menyimpan — Acc meja dibatalkan.');return}
   render('pelayan-meja');
-  toast('Meja '+r.table+' ('+r.name+') di-Acc kosong — status meja kembali Tersedia.');
+  toast('Meja '+r.table+' ('+r.name+') di-Acc kosong — meja kembali Tersedia dan bisa dipesan lagi.');
 }
 
 /* ---------- Tautan akun (simulasi OAuth) ---------- */

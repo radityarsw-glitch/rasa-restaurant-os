@@ -926,6 +926,9 @@ td.empty-state{padding:26px;color:var(--muted);font-size:11px;text-align:center}
 
 /* ---------------- Kitchen ---------------- */
 .kitchen-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+.kitchen-board-single{grid-template-columns:1fr}
+@media(min-width:900px){.kitchen-board.kitchen-board-single{grid-template-columns:1fr}}
+@media(min-width:1400px){.kitchen-board.kitchen-board-single{grid-template-columns:1fr}}
 .kitchen-column{
   border-radius:13px;
   background:linear-gradient(180deg,var(--panel-2),var(--sand));
